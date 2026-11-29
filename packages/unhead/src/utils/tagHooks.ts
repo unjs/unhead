@@ -82,7 +82,11 @@ function syncContext(ctx: TagHookContext, previous?: Set<HeadTag['attrs']>) {
 // Reconcile after each listener so the next listener sees replacements and
 // inserted tags through either alias. Keep this helper out of the public barrel.
 export function callTagHook(head: Unhead<any, any>, hook: string, ctx: { tags: HeadTag[] }): void | Promise<void> {
-  return head.hooks?.callHook(hook as any, ctx)
+  if (head.hooks?.callHook)
+    return head.hooks.callHook(hook as any, ctx)
+  // Bare adapter registries expose listeners without a callHook method.
+  const hooks = (head.hooks as any)?._hooks?.[hook] as HookCallback[] | undefined
+  return dispatchTagHook(hooks && [...hooks], ctx)
 }
 
 export function dispatchTagHook(hooks: HookCallback[] | undefined, ctx: TagHookContext): void | Promise<void> {
