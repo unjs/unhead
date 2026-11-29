@@ -27,7 +27,7 @@ export const renderDomEvent: RenderDomEvent = (state, id, tag, element, name, so
   target.addEventListener(type, handler)
   listeners.set(key, [target, source, cleanup])
   element.setAttribute(marker, '')
-  track(key, cleanup, true)
+  track(key, cleanup)
 }
 
 export function installDomEventHandlers(head: Unhead<any>): void {
