@@ -81,6 +81,7 @@ function valuesToTags(ctx: ResolveTagsContext<HeadTag>, sortFlatMeta: boolean) {
 }
 
 export function dedupeTags(ctx: ResolveTagsContext, contentKey?: (tag: HeadTag) => string | undefined): boolean {
+  syncTagAliases(ctx.tags)
   let hasFlatMeta = false
   for (const next of ctx.tags.sort(sortTags)) {
     const k = next._d || contentKey?.(next) || hashTag(next)

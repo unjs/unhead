@@ -18,8 +18,9 @@ export function createServerRenderer(options: RenderSSRHeadOptions = {}): HeadRe
       if (!beforeRenderCtx.shouldRender)
         return ssrRenderTags([])
     }
-    let tags = options.resolvedTags ? [...options.resolvedTags] : resolveTags(head, resolveOpts)
-    syncTagAliases(tags)
+    const inputTags = options.resolvedTags ? [...options.resolvedTags] : resolveTags(head, resolveOpts)
+    syncTagAliases(inputTags)
+    let tags = inputTags
     let renderOptions = options
     if (hooks?.['ssr:render']?.length) {
       // Fresh per-render options so plugins (e.g. MinifyPlugin) can override

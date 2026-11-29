@@ -2,10 +2,42 @@ import type { HeadHooks, HeadPlugin, HeadTag, HeadTagInput, ResolvedHeadTag } fr
 import { setImmediate } from 'node:timers/promises'
 import { CanonicalPlugin, TemplateParamsPlugin } from 'unhead/plugins'
 import { createHead, renderSSRHead, tagToString } from 'unhead/server'
-import { resolveTags } from 'unhead/utils'
+import { dedupeTags, resolveTags } from 'unhead/utils'
 import { describe, expect, it } from 'vitest'
 
 describe('tag.props / tag.attrs alias', () => {
+  it('resolves both attribute aliases before calling a dedupe content key', () => {
+    const tags: HeadTagInput[] = [
+      { tag: 'script', attrs: { src: '/canonical.js' } },
+      { tag: 'script', props: { src: '/legacy.js' } },
+    ]
+    const tagMap = new Map<string, HeadTagInput>()
+
+    dedupeTags({ tags, tagMap }, tag => `${tag.attrs.src}:${tag.props.src}`)
+
+    expect([...tagMap.keys()]).toEqual([
+      '/canonical.js:/canonical.js',
+      '/legacy.js:/legacy.js',
+    ])
+  })
+
+  it('passes resolved aliases to ssr:rendered after replacing render tags', () => {
+    const head = createHead({ disableDefaults: true })
+    head.hooks.hook('ssr:render', (ctx) => {
+      ctx.tags = [{ tag: 'meta', attrs: { name: 'description', content: 'replacement' } }]
+    })
+    head.hooks.hook('ssr:rendered', ({ tags, html }) => {
+      html.bodyTags = tags.map(tag => `${tag.attrs.content}:${tag.props.content}`).join(',')
+    })
+
+    const result = renderSSRHead(head, {
+      resolvedTags: [{ tag: 'meta', props: { name: 'description', content: 'original' } }],
+    })
+
+    expect(result.headTags).toBe('<meta name="description" content="replacement">')
+    expect(result.bodyTags).toBe('replacement:replacement')
+  })
+
   it.each([
     ['sealed', (tag: HeadTagInput) => Object.seal(tag)],
     ['non-extensible', (tag: HeadTagInput) => Object.preventExtensions(tag)],
