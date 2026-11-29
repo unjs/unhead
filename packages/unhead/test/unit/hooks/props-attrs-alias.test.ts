@@ -1,10 +1,52 @@
-import type { HeadHooks, HeadPlugin, HeadTag, ResolvedHeadTag } from 'unhead/types'
+import type { HeadHooks, HeadPlugin, HeadTag, HeadTagInput, ResolvedHeadTag } from 'unhead/types'
+import { setImmediate } from 'node:timers/promises'
 import { CanonicalPlugin, TemplateParamsPlugin } from 'unhead/plugins'
 import { createHead, renderSSRHead, tagToString } from 'unhead/server'
 import { resolveTags } from 'unhead/utils'
 import { describe, expect, it } from 'vitest'
 
 describe('tag.props / tag.attrs alias', () => {
+  it.each([
+    ['sealed', (tag: HeadTagInput) => Object.seal(tag)],
+    ['non-extensible', (tag: HeadTagInput) => Object.preventExtensions(tag)],
+    ['frozen', (tag: HeadTagInput) => Object.freeze(tag)],
+  ] as const)('reconciles %s plugin tags between resolve listeners without render rejections', async (_, constrain) => {
+    const head = createHead({ disableDefaults: true })
+    const seen: boolean[] = []
+    const rejections: unknown[] = []
+    const onRejection = (reason: unknown) => {
+      rejections.push(reason)
+    }
+    head.hooks.hook('tags:resolve', ({ tags }) => {
+      const attrs = { rel: 'canonical', href: '/shared' }
+      tags.push(
+        constrain({ tag: 'link', props: { rel: 'canonical', href: '/legacy' } }),
+        constrain({ tag: 'link', attrs: { rel: 'canonical', href: '/canonical' } }),
+        constrain({ tag: 'link', attrs, props: attrs }),
+      )
+    })
+    head.hooks.hook('tags:resolve', ({ tags }) => {
+      for (const tag of tags) {
+        seen.push(tag.attrs === tag.props)
+        tag.props = { ...tag.attrs, href: `${tag.attrs.href}/replacement` }
+        tag.attrs.href += '/final'
+      }
+    })
+
+    process.on('unhandledRejection', onRejection)
+    try {
+      const html = renderSSRHead(head).headTags
+      await setImmediate()
+
+      expect(rejections).toEqual([])
+      expect(seen).toEqual([true, true, true])
+      expect(html).toBe('<link rel="canonical" href="/legacy/replacement/final">\n<link rel="canonical" href="/canonical/replacement/final">\n<link rel="canonical" href="/shared/replacement/final">')
+    }
+    finally {
+      process.off('unhandledRejection', onRejection)
+    }
+  })
+
   it('accepts legacy tags in hook array lookups', () => {
     const legacyTag: HeadTag = { tag: 'link', props: { href: '/legacy' } }
     const head = createHead({ disableDefaults: true })

@@ -15,8 +15,8 @@ function syncTag(tag: HeadTagInput, previous?: Set<HeadTag['attrs']>): HeadTag {
     return tag as HeadTag
   const attrs = resolveTagAttrs(tag, previous)
   // Keep hook-owned tag references shared with tagMap. Copy external or
-  // frozen tags so prepared input and entry caches remain untouched.
-  if (previous && !Object.isFrozen(tag)) {
+  // non-extensible tags so prepared input and entry caches remain untouched.
+  if (previous && Object.isExtensible(tag)) {
     tag.attrs = attrs
     tag.props = attrs
     return tag as HeadTag
@@ -39,10 +39,10 @@ function getTagAttrs(this: HeadTag) {
 }
 
 export function bindTagAliases(tag: HeadTag, copy = false): HeadTag {
-  const frozen = Object.isFrozen(tag)
-  if (!frozen && Object.getOwnPropertyDescriptor(tag, 'props')?.get === getTagAttrs)
+  const extensible = Object.isExtensible(tag)
+  if (extensible && Object.getOwnPropertyDescriptor(tag, 'props')?.get === getTagAttrs)
     return tag
-  if (copy || frozen)
+  if (copy || !extensible)
     tag = { ...tag }
   // A spread reads this getter into a data property. The copied baseline
   // distinguishes a legacy replacement from an independent canonical input.
