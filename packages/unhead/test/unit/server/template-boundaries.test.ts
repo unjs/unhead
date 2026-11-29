@@ -398,6 +398,50 @@ it('keeps source bootstrap scripts before the policies that followed them', () =
   expect(html).toContain(`<head>${bootstrap}${policy}</head>`)
 })
 
+it.each([false, true])('applies independently keyed managed policies before retained resources, prepared: %s', (prepared) => {
+  const encoding = '<meta charset="utf-8">'
+  const resources = '<script src="/bootstrap.js"></script><link rel="stylesheet" href="/page.css"><style>main { color: black }</style>'
+  const source = '<meta http-equiv="content-security-policy" content="img-src \'self\'">'
+  const template = `<html><head>${encoding}${resources}<!--before-->${source}<!--after--></head><body></body></html>`
+  const head = createServerHeadWithContext()
+  head.push({ meta: [{ 'key': 'scripts', 'http-equiv': 'Content-Security-Policy', 'content': 'script-src \'none\'; style-src \'none\'' }] })
+
+  const html = transformHtmlTemplate(head, prepared ? prepareTemplate(template) : template)
+
+  expect(html).toContain(`${encoding}<meta http-equiv="Content-Security-Policy" content="script-src 'none'; style-src 'none'">${resources}<!--before-->${source}<!--after-->`)
+})
+
+it.each([false, true])('keeps additive policies ahead of resources while replacing a source policy, omitLineBreaks: %s', (omitLineBreaks) => {
+  const template = prepareTemplate('<html><head><base href="/assets/"><script src="bootstrap.js"></script><!--before--><meta http-equiv="content-security-policy" content="img-src \'self\'"><!--after--></head><body></body></html>')
+  const head = createServerHeadWithContext({ omitLineBreaks })
+  head.push({ meta: [
+    { 'http-equiv': 'content-security-policy', 'content': 'img-src \'none\'' },
+    { 'key': 'scripts', 'http-equiv': 'content-security-policy', 'content': 'script-src \'none\'' },
+    { 'key': 'styles', 'http-equiv': 'content-security-policy', 'content': 'style-src \'none\'' },
+  ] })
+
+  const html = transformHtmlTemplate(head, template)
+
+  expect(Array.from(new JSDOM(html).window.document.head.children, element => element.getAttribute('content') || element.localName))
+    .toEqual(['script-src \'none\'', 'style-src \'none\'', 'base', 'script', 'img-src \'none\''])
+  expect(html).toContain('<!--before--><meta http-equiv="content-security-policy" content="img-src \'none\'"><!--after-->')
+})
+
+it('applies a hook policy before resources while preserving multiple source policies', () => {
+  const script = '<script src="/bootstrap.js"></script>'
+  const first = '<meta http-equiv="content-security-policy" content="img-src \'self\'">'
+  const second = '<meta http-equiv="content-security-policy" content="style-src \'self\'">'
+  const managed = '<meta http-equiv="Content-Securit&#121;-Policy" content="script-src \'none\'">'
+  const head = createServerHeadWithContext()
+  head.hooks.hook('ssr:rendered', ({ html }) => {
+    html.headTags = managed
+  })
+
+  const html = transformHtmlTemplate(head, `<html><head>${script}${first}<!--between-->${second}</head><body></body></html>`)
+
+  expect(html).toContain(`<head>${managed}${script}${first}<!--between-->${second}</head>`)
+})
+
 it.each([
   { encoding: '<meta charset="utf-8">', prepared: false },
   { encoding: '<meta http-equiv="Content-Type" content="text/html; charset=utf-8">', prepared: true },

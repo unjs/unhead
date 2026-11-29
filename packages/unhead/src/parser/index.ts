@@ -58,6 +58,8 @@ export interface PreparedHtmlTemplateWithIndexes {
    * @internal
    */
   policySlot?: PolicySlot
+  /** First retained resource that managed policies must precede. @internal */
+  policyResourceStart?: number
 }
 
 declare const PreparedTemplateBrand: unique symbol
@@ -286,6 +288,7 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
   let lastPolicyStart = -1
   let policyCount = 0
   let policySlot: PreparedHtmlTemplateWithIndexes['policySlot']
+  let policyResourceStart: number | undefined
   let cursor = 0
   let removed = 0
 
@@ -317,6 +320,7 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
       // Source URL resolution and policy enforcement depend on document order.
       if (startTag.start < lastPolicyStart
         && (tagName === 'base' || tagName === 'link' || tagName === 'script' || tagName === 'style')) {
+        policyResourceStart ??= startTag.start - removed
         continue
       }
       switch (tagName) {
@@ -387,6 +391,7 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
     html: parts.length ? parts.join('') + html.slice(cursor) : html,
     input,
     policySlot,
+    policyResourceStart,
     indexes: partial ? withDeferredBodyClose(html, indexes, removed, body!.end) : indexes,
   }
 }
@@ -463,24 +468,39 @@ export function applyHeadToHtml(
     let headTags = headHtml.headTags
     const slot = template.policySlot
     const replacement = slot && findRenderedPolicy(headHtml, slot.identity)
-    if (slot && replacement) {
-      // Only move a matching serialized tag that the parser finds in the document head.
+    if (replacement || template.policyResourceStart !== undefined) {
+      // Move only active head policies. Keep matching replacements at their source positions.
       const headOpen = '<head>'
       const headClose = '</head>'
       const rendered = headOpen + headTags + headClose
       const scan = scanTemplate(rendered, true, true)
       if (scan.headClose === rendered.length - headClose.length) {
-        const start = replacement.start + headOpen.length
-        const end = replacement.end + headOpen.length
-        const policy = scan.headElements.find(({ tag }) => tag.start === start && tag.end === end && isMetaPragma(tag, CSP_DIRECTIVE))
-        if (policy && decodeAttribute(policy.tag.attributes?.content || '').trim()) {
-          parts.push(html.substring(lastIndex, slot.start), headTags.slice(replacement.start, replacement.end))
-          lastIndex = slot.end
-          const trailingLineBreak = headTags[replacement.end] === '\n'
-          const removeStart = !trailingLineBreak && headTags[replacement.start - 1] === '\n' ? replacement.start - 1 : replacement.start
-          const removeEnd = replacement.end + (trailingLineBreak ? 1 : 0)
-          headTags = headTags.slice(0, removeStart) + headTags.slice(removeEnd)
+        const moves: { start: number, end: number, policy: string }[] = []
+        const removals: { start: number, end: number }[] = []
+        for (const { tag } of scan.headElements) {
+          if (!isMetaPragma(tag, CSP_DIRECTIVE) || !decodeAttribute(tag.attributes?.content || '').trim())
+            continue
+          const start = tag.start - headOpen.length
+          const end = tag.end - headOpen.length
+          const target = slot && replacement?.start === start && replacement.end === end
+            ? slot
+            : template.policyResourceStart === undefined ? undefined : { start: template.policyResourceStart, end: template.policyResourceStart }
+          if (!target)
+            continue
+          moves.push({ ...target, policy: headTags.slice(start, end) })
+          const trailingLineBreak = headTags[end] === '\n'
+          removals.push({
+            start: !trailingLineBreak && headTags[start - 1] === '\n' ? start - 1 : start,
+            end: end + (trailingLineBreak ? 1 : 0),
+          })
         }
+        moves.sort((a, b) => a.start - b.start)
+        for (const move of moves) {
+          parts.push(html.substring(lastIndex, move.start), move.policy)
+          lastIndex = move.end
+        }
+        for (const range of removals.reverse())
+          headTags = headTags.slice(0, range.start) + headTags.slice(range.end)
       }
     }
     parts.push(html.substring(lastIndex, indexes.headTagEnd))
