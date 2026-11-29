@@ -2,10 +2,11 @@ import { resolve } from 'node:path'
 /// <reference types="vitest" />
 /// <reference types="vitest/globals" />
 import { svelte } from '@sveltejs/vite-plugin-svelte'
+import { svelteTesting } from '@testing-library/svelte/vite'
 import { defineProject } from 'vitest/config'
 
 export default defineProject({
-  plugins: [svelte({ compilerOptions: { generate: 'client' } as any })],
+  plugins: [svelte({ compilerOptions: { generate: 'client' } as any }), svelteTesting()],
   resolve: {
     conditions: ['browser'],
     alias: {
