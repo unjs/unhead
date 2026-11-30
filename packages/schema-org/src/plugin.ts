@@ -40,8 +40,6 @@ export interface PluginSchemaOrgOptions {
 export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () => Partial<MetaInput> = () => ({}), options?: PluginSchemaOrgOptions) {
   let graph: SchemaOrgGraph
   let resolvedMeta: Partial<ResolvedMeta> = {}
-  // Kept apart from resolvedMeta: a canonical only fills `url` when no source sets one.
-  let canonical: string | undefined
   return defineHeadPlugin((head: Unhead): HeadPlugin => {
     head.use(TemplateParamsPlugin)
     function collectMeta(props: Record<string, unknown>) {
@@ -108,9 +106,6 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
       else if (tag.tag === 'title' && tag.textContent != null && typeof tag.textContent !== 'function') {
         resolvedMeta.title = String(tag.textContent)
       }
-      else if (tag.tag === 'link' && tag.props.rel === 'canonical' && typeof tag.props.href === 'string') {
-        canonical = tag.props.href
-      }
       // use template params
       else if (tag.tag === 'templateParams' && tag.props.schemaOrg) {
         resolvedMeta = {
@@ -128,7 +123,6 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
           graph.nodes = []
           graph.nodeIndex.clear()
           resolvedMeta = {}
-          canonical = undefined
           for (const entry of ctx.entries) {
             if (entry._tags) {
               if (entry._tags.some(isSchemaOrgTag)) {
@@ -145,6 +139,8 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
             collectTag(tag)
         },
         'tags:resolve': (ctx) => {
+          // Read after dedupe, so it is the canonical link that renders. It only fills `url` when no source sets one.
+          const canonical = ctx.tags.find((tag: HeadTag) => tag.tag === 'link' && tag.props.rel === 'canonical' && typeof tag.props.href === 'string')?.props.href as string | undefined
           // find the schema.org node, should be a single instance
           for (const k in ctx.tags) {
             const tag = ctx.tags[k]
