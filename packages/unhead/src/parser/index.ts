@@ -60,6 +60,8 @@ export interface PreparedHtmlTemplateWithIndexes {
   policySlot?: PolicySlot
   /** First retained resource that managed policies must precede. @internal */
   policyResourceStart?: number
+  /** Source position for the resolved base singleton. @internal */
+  baseSlot?: Readonly<{ start: number, end: number }>
 }
 
 declare const PreparedTemplateBrand: unique symbol
@@ -289,6 +291,7 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
   let policyCount = 0
   let policySlot: PreparedHtmlTemplateWithIndexes['policySlot']
   let policyResourceStart: number | undefined
+  let baseSlot: PreparedHtmlTemplateWithIndexes['baseSlot']
   let cursor = 0
   let removed = 0
 
@@ -321,7 +324,8 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
       if (startTag.start < lastPolicyStart
         && (tagName === 'base' || tagName === 'link' || tagName === 'script' || tagName === 'style')) {
         policyResourceStart ??= startTag.start - removed
-        continue
+        if (tagName !== 'base')
+          continue
       }
       switch (tagName) {
         case 'title':
@@ -367,7 +371,10 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
         case 'base':
           if (!input.base) {
             input.base = readAttributes(startTag.attributes) as unknown as SerializableHead['base']
-            replace(start, startTag.end)
+            if (startTag.start < lastPolicyStart)
+              baseSlot = Object.freeze({ start: startTag.start - removed, end: startTag.end - removed })
+            else
+              replace(start, startTag.end)
           }
           break
       }
@@ -392,6 +399,7 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
     input,
     policySlot,
     policyResourceStart,
+    baseSlot,
     indexes: partial ? withDeferredBodyClose(html, indexes, removed, body!.end) : indexes,
   }
 }
@@ -468,35 +476,43 @@ export function applyHeadToHtml(
     let headTags = headHtml.headTags
     const slot = template.policySlot
     const replacement = slot && findRenderedPolicy(headHtml, slot.identity)
-    if (replacement || template.policyResourceStart !== undefined) {
-      // Move only active head policies. Keep matching replacements at their source positions.
+    if (replacement || template.policyResourceStart !== undefined || template.baseSlot) {
+      // Resolve retained singletons and apply managed policies before retained resources.
       const headOpen = '<head>'
       const headClose = '</head>'
       const rendered = headOpen + headTags + headClose
       const scan = scanTemplate(rendered, true, true)
       if (scan.headClose === rendered.length - headClose.length) {
-        const moves: { start: number, end: number, policy: string }[] = []
+        const moves: { start: number, end: number, markup: string }[] = []
         const removals: { start: number, end: number }[] = []
         for (const { tag } of scan.headElements) {
-          if (!isMetaPragma(tag, CSP_DIRECTIVE) || !decodeAttribute(tag.attributes?.content || '').trim())
+          const isPolicy = isMetaPragma(tag, CSP_DIRECTIVE) && !!decodeAttribute(tag.attributes?.content || '').trim()
+          if (!isPolicy && !(tag.name === 'base' && template.baseSlot))
             continue
           const start = tag.start - headOpen.length
           const end = tag.end - headOpen.length
-          const target = slot && replacement?.start === start && replacement.end === end
-            ? slot
-            : template.policyResourceStart === undefined ? undefined : { start: template.policyResourceStart, end: template.policyResourceStart }
+          const target = tag.name === 'base'
+            ? template.baseSlot
+            : slot && replacement?.start === start && replacement.end === end
+              ? slot
+              : template.policyResourceStart === undefined ? undefined : { start: template.policyResourceStart, end: template.policyResourceStart }
           if (!target)
             continue
-          moves.push({ ...target, policy: headTags.slice(start, end) })
+          const markup = headTags.slice(start, end)
+          moves.push({ ...target, markup })
+          // Keep the replacement slot and extend the same restriction to earlier resources.
+          if (isPolicy && target === slot && template.policyResourceStart !== undefined) {
+            moves.push({ start: template.policyResourceStart, end: template.policyResourceStart, markup })
+          }
           const trailingLineBreak = headTags[end] === '\n'
           removals.push({
             start: !trailingLineBreak && headTags[start - 1] === '\n' ? start - 1 : start,
             end: end + (trailingLineBreak ? 1 : 0),
           })
         }
-        moves.sort((a, b) => a.start - b.start)
+        moves.sort((a, b) => a.start - b.start || a.end - b.end)
         for (const move of moves) {
-          parts.push(html.substring(lastIndex, move.start), move.policy)
+          parts.push(html.substring(lastIndex, move.start), move.markup)
           lastIndex = move.end
         }
         for (const range of removals.reverse())

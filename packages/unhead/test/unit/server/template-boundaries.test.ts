@@ -398,6 +398,38 @@ it('keeps source bootstrap scripts before the policies that followed them', () =
   expect(html).toContain(`<head>${bootstrap}${policy}</head>`)
 })
 
+it.each([false, true])('applies a matching managed restriction before retained resources, prepared: %s', (prepared) => {
+  const resources = '<script src="/bootstrap.js"></script><script>window.bootstrap = true</script><link rel="stylesheet" href="/page.css"><style>main { color: black }</style>'
+  const template = `<html><head>${resources}<!--before--><meta http-equiv="content-security-policy" content="script-src 'self'"><!--after--></head><body></body></html>`
+  const head = createServerHeadWithContext()
+  const restriction = 'script-src \'none\'; style-src \'none\''
+  head.push({ meta: [{ 'http-equiv': 'content-security-policy', 'content': restriction }] })
+
+  const html = transformHtmlTemplate(head, prepared ? prepareTemplate(template) : template)
+  const document = new JSDOM(html).window.document
+
+  for (const resource of document.head.querySelectorAll('script, link, style')) {
+    const precedingPolicies = Array.from(document.head.querySelectorAll('meta[http-equiv="content-security-policy"]'))
+      .filter(policy => Boolean(policy.compareDocumentPosition(resource) & document.defaultView!.Node.DOCUMENT_POSITION_FOLLOWING))
+    expect(precedingPolicies.map(policy => policy.getAttribute('content'))).toContain(restriction)
+  }
+  expect(html).toContain(`<!--before--><meta http-equiv="content-security-policy" content="${restriction}"><!--after-->`)
+})
+
+it.each([false, true])('resolves a retained base singleton with managed input, prepared: %s', (prepared) => {
+  const template = '<html><head><!--base--><base href="/old/"><script src="bootstrap.js"></script><meta http-equiv="content-security-policy" content="script-src \'self\'"></head><body><a href="page">Page</a></body></html>'
+  const head = createServerHeadWithContext()
+  head.push({ base: { href: '/new/' } })
+
+  const html = transformHtmlTemplate(head, prepared ? prepareTemplate(template) : template)
+  const document = new JSDOM(html, { url: 'https://example.com/' }).window.document
+
+  expect(Array.from(document.querySelectorAll('base'), base => base.href)).toEqual(['https://example.com/new/'])
+  expect(document.querySelector('a')?.href).toBe('https://example.com/new/page')
+  expect(document.querySelector('script')?.src).toBe('https://example.com/new/bootstrap.js')
+  expect(html).toContain('<!--base--><base href="/new/"><script')
+})
+
 it.each([false, true])('applies independently keyed managed policies before retained resources, prepared: %s', (prepared) => {
   const encoding = '<meta charset="utf-8">'
   const resources = '<script src="/bootstrap.js"></script><link rel="stylesheet" href="/page.css"><style>main { color: black }</style>'
@@ -411,7 +443,7 @@ it.each([false, true])('applies independently keyed managed policies before reta
   expect(html).toContain(`${encoding}<meta http-equiv="Content-Security-Policy" content="script-src 'none'; style-src 'none'">${resources}<!--before-->${source}<!--after-->`)
 })
 
-it.each([false, true])('keeps additive policies ahead of resources while replacing a source policy, omitLineBreaks: %s', (omitLineBreaks) => {
+it.each([false, true])('applies matching and additive policies before resources and preserves the replacement slot, omitLineBreaks: %s', (omitLineBreaks) => {
   const template = prepareTemplate('<html><head><base href="/assets/"><script src="bootstrap.js"></script><!--before--><meta http-equiv="content-security-policy" content="img-src \'self\'"><!--after--></head><body></body></html>')
   const head = createServerHeadWithContext({ omitLineBreaks })
   head.push({ meta: [
@@ -423,7 +455,7 @@ it.each([false, true])('keeps additive policies ahead of resources while replaci
   const html = transformHtmlTemplate(head, template)
 
   expect(Array.from(new JSDOM(html).window.document.head.children, element => element.getAttribute('content') || element.localName))
-    .toEqual(['script-src \'none\'', 'style-src \'none\'', 'base', 'script', 'img-src \'none\''])
+    .toEqual(['img-src \'none\'', 'script-src \'none\'', 'style-src \'none\'', 'base', 'script', 'img-src \'none\''])
   expect(html).toContain('<!--before--><meta http-equiv="content-security-policy" content="img-src \'none\'"><!--after-->')
 })
 
