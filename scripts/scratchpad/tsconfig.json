@@ -1,9 +1,0 @@
-{
-  "extends": "../../tsconfig.json",
-  "compilerOptions": { "noEmit": true },
-  "include": [
-    "../../packages/unhead/src/parser/index.ts",
-    "../../packages/unhead/test/unit/server/template-boundaries.test.ts"
-  ],
-  "exclude": []
-}
