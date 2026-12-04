@@ -118,6 +118,19 @@ describe('schema.org canonical link', () => {
     expect(page['@id']).toBe('https://example.com/blog/#webpage')
   })
 
+  it('uses the canonical link that renders when several are added', () => {
+    const head = createHead()
+    useHead(head, { templateParams: { schemaOrg: { host: 'https://example.com/', path: '/' } } })
+    useSchemaOrg(head, [defineWebPage()])
+    useHead(head, { link: [{ rel: 'canonical', href: 'https://example.com/' }] }, { tagPriority: 'high' })
+    useHead(head, { link: [{ rel: 'canonical', href: 'https://example.com' }] })
+
+    const { headTags, bodyTags } = renderSSRHead(head)
+    expect(headTags).toContain('href="https://example.com/"')
+    expect(webPage(bodyTags).url).toBe('https://example.com/')
+    expect(webPage(bodyTags)['@id']).toBe('https://example.com/#webpage')
+  })
+
   it('trailingSlash still normalizes a url built from host and path', () => {
     const head = createHead()
     useHead(head, { templateParams: { schemaOrg: { host: 'https://example.com', path: '/blog/', trailingSlash: false } } })
