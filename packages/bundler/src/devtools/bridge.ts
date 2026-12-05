@@ -84,6 +84,20 @@ function safeSerialize(value: any, seen = new WeakSet()): any {
   return result
 }
 
+function serializeTagContent(value: unknown): any {
+  if (value == null || typeof value === 'string')
+    return value
+  if (typeof value === 'function') {
+    try {
+      return String(value)
+    }
+    catch {
+      return safeSerialize(value)
+    }
+  }
+  return safeSerialize(value)
+}
+
 function resolveEntryMode(entry: any, wasSSR: boolean, ssrSources: Set<string>, wasStreamed: boolean): TagRenderMode {
   if (entry._devtoolsMode)
     return entry._devtoolsMode
@@ -173,8 +187,8 @@ function serializeHeadState(head: any, wasSSR = false, ssrPayload: { entries: an
           // objects that only set it. Values can be non-cloneable (event handlers); the
           // channel uses structured clone.
           props: safeSerialize(tag.attrs ?? (tag.props || {})),
-          innerHTML: tag.innerHTML,
-          textContent: tag.textContent,
+          innerHTML: serializeTagContent(tag.innerHTML),
+          textContent: serializeTagContent(tag.textContent),
           position: tag.tagPosition,
           priority: weight,
           order: tag._p,
@@ -314,7 +328,7 @@ function serializeHeadState(head: any, wasSSR = false, ssrPayload: { entries: an
     scripts,
     seo: extractSeoOverview(allTags, title),
     titleTemplate: head._titleTemplate
-      ? (typeof head._titleTemplate === 'function' ? String(head._titleTemplate) : head._titleTemplate)
+      ? serializeTagContent(head._titleTemplate)
       : null,
     templateParams,
     separator: head._separator || '|',

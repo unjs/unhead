@@ -124,3 +124,58 @@ it('keeps script events mutable after initial and updated snapshots are frozen',
   head.render()
   expect(script.status).toBe('removed')
 })
+
+it('keeps the published state structured-cloneable when titleTemplate or tag content holds a function', async () => {
+  vi.useFakeTimers()
+  const getSharedState = mockChannel()
+  const head = createHead({ document })
+  const titleTemplate = (title?: string) => `${title} | Site`
+  head.push({
+    title: 'Home',
+    titleTemplate,
+  })
+  head.render()
+  ;(window as any).__unhead_devtools__ = head
+
+  const { default: setupUnheadPageScript } = await import('../src/devtools/bridge')
+  setupUnheadPageScript()
+  await vi.advanceTimersByTimeAsync(0)
+
+  const { initialValue } = getSharedState.mock.calls[0]![1]
+  expect(() => structuredClone(initialValue)).not.toThrow()
+  expect(initialValue.titleTemplate).toBe(String(titleTemplate))
+  const tplTag = initialValue.tags.find((t: any) => t.tag === 'titleTemplate')
+  expect(tplTag?.textContent).toBe(String(titleTemplate))
+  expect(tplTag?.innerHTML).toBeUndefined()
+})
+
+it('preserves undefined tag innerHTML and handles non-cloneable tag content safely', async () => {
+  vi.useFakeTimers()
+  const getSharedState = mockChannel()
+  const badToStringFn = Object.assign(() => {}, {
+    toString() {
+      throw new Error('cannot stringify')
+    },
+  })
+  ;(window as any).__unhead_devtools__ = {
+    entries: new Map([[1, {
+      input: { script: [{ innerHTML: 'console.log(1)' }] },
+      _tags: [
+        { tag: 'script', props: { type: 'application/ld+json' }, innerHTML: undefined },
+        { tag: 'script', props: {}, innerHTML: badToStringFn, textContent: Symbol('sym') },
+      ],
+    }]]),
+    hooks: { hook: vi.fn() },
+  }
+
+  const { default: setupUnheadPageScript } = await import('../src/devtools/bridge')
+  setupUnheadPageScript()
+  await vi.advanceTimersByTimeAsync(0)
+
+  const { initialValue } = getSharedState.mock.calls[0]![1]
+  expect(() => structuredClone(initialValue)).not.toThrow()
+  expect(initialValue.tags[0].innerHTML).toBeUndefined()
+  expect(initialValue.tags[0].textContent).toBeUndefined()
+  expect(initialValue.tags[1].innerHTML).toBe('ƒ anonymous()')
+  expect(initialValue.tags[1].textContent).toBe('Symbol(sym)')
+})
