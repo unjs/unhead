@@ -1,4 +1,4 @@
-export type * from '../scripts'
+export type * from '../scripts/types'
 export type * from './head'
 export type * from './hooks'
 export type * from './plugins'
