@@ -1,6 +1,9 @@
 import type { SerializableHead } from '../types'
+import type { PolicySlot } from './policy'
 import { hasOwn } from '../utils/hasOwn'
+import { normalizeProps } from '../utils/normalize'
 import { decodeAttribute } from './decodeAttribute'
+import { CSP_DIRECTIVE, findRenderedPolicy, policyIdentity } from './policy'
 import { closeTextElement, scanTemplate } from './scanTemplate'
 
 const TAG_HTML = 0
@@ -50,6 +53,15 @@ export interface PreparedHtmlTemplateWithIndexes {
   bodyOutlet?: Readonly<{ start: number, end: number }>
   /** @internal */
   canAppendAtEnd?: true
+  /**
+   * Source position for a single policy that a managed head policy can replace.
+   * @internal
+   */
+  policySlot?: PolicySlot
+  /** First retained resource that managed policies must precede. @internal */
+  policyResourceStart?: number
+  /** Source position for the resolved base singleton. @internal */
+  baseSlot?: Readonly<{ start: number, end: number }>
 }
 
 declare const PreparedTemplateBrand: unique symbol
@@ -275,8 +287,20 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
   const { root, headElements, body, indexes, partial } = readTemplate(html, deferBodyClose, true, prepared)
   const input: SerializableHead = {}
   const parts: string[] = []
+  let lastPolicyStart = -1
+  let policyCount = 0
+  let policySlot: PreparedHtmlTemplateWithIndexes['policySlot']
+  let policyResourceStart: number | undefined
+  let baseSlot: PreparedHtmlTemplateWithIndexes['baseSlot']
   let cursor = 0
   let removed = 0
+
+  for (const { tag } of headElements) {
+    if (isMetaPragma(tag, CSP_DIRECTIVE)) {
+      lastPolicyStart = tag.start
+      policyCount++
+    }
+  }
 
   function replace(start: number, end: number, replacement = '') {
     parts.push(html.slice(cursor, start), replacement)
@@ -296,6 +320,13 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
   if (indexes.headTagEnd >= 0) {
     for (const { tag: startTag, close: endTag, start } of headElements) {
       const tagName = startTag.name
+      // Source URL resolution and policy enforcement depend on document order.
+      if (startTag.start < lastPolicyStart
+        && (tagName === 'base' || tagName === 'link' || tagName === 'script' || tagName === 'style')) {
+        policyResourceStart ??= startTag.start - removed
+        if (tagName !== 'base')
+          continue
+      }
       switch (tagName) {
         case 'title':
         case 'script':
@@ -314,10 +345,25 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
           replace(start, endTag.end)
           break
         }
-        case 'meta':
-          (input.meta ||= []).push(readAttributes(startTag.attributes) as unknown as NonNullable<SerializableHead['meta']>[number])
+        case 'meta': {
+          // Source policies apply cumulatively and must survive generic metadata deduplication.
+          if (isMetaPragma(startTag, CSP_DIRECTIVE)) {
+            if (policyCount === 1) {
+              const identity = policyIdentity(normalizeProps({ tag: 'meta', props: {} }, readAttributes(startTag.attributes)))
+              if (identity)
+                policySlot = Object.freeze({ identity, start: startTag.start - removed, end: startTag.end - removed })
+            }
+            continue
+          }
+          // Encoding detection scans the original document prefix.
+          if (lastPolicyStart >= 0 && (startTag.attributes?.charset !== undefined || isMetaPragma(startTag, 'content-type'))) {
+            continue
+          }
+          const attrs = readAttributes(startTag.attributes)
+          ;(input.meta ||= []).push(attrs as unknown as NonNullable<SerializableHead['meta']>[number])
           replace(start, startTag.end)
           break
+        }
         case 'link':
           (input.link ||= []).push(readAttributes(startTag.attributes) as unknown as NonNullable<SerializableHead['link']>[number])
           replace(start, startTag.end)
@@ -325,7 +371,10 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
         case 'base':
           if (!input.base) {
             input.base = readAttributes(startTag.attributes) as unknown as SerializableHead['base']
-            replace(start, startTag.end)
+            if (startTag.start < lastPolicyStart)
+              baseSlot = Object.freeze({ start: startTag.start - removed, end: startTag.end - removed })
+            else
+              replace(start, startTag.end)
           }
           break
       }
@@ -348,6 +397,9 @@ export function parseHtmlForUnheadExtraction(template: string | PreparedTemplate
   return {
     html: parts.length ? parts.join('') + html.slice(cursor) : html,
     input,
+    policySlot,
+    policyResourceStart,
+    baseSlot,
     indexes: partial ? withDeferredBodyClose(html, indexes, removed, body!.end) : indexes,
   }
 }
@@ -394,6 +446,11 @@ function readAttributes(raw: Record<string, string> | undefined, escapeAmpersand
   return attrs
 }
 
+function isMetaPragma(tag: { name: string, attributes?: Record<string, string> }, value: string): boolean {
+  const pragma = tag.attributes?.['http-equiv']
+  return tag.name === 'meta' && typeof pragma === 'string' && decodeAttribute(pragma).toLowerCase() === value
+}
+
 /**
  * Optimized HTML construction function that uses indexes instead of string.replace()
  * This avoids searching through the entire HTML
@@ -416,8 +473,54 @@ export function applyHeadToHtml(
 
   // 2. Content up to </head> tag and inject headTags
   if (indexes.headTagEnd >= 0) {
+    let headTags = headHtml.headTags
+    const slot = template.policySlot
+    const replacement = slot && findRenderedPolicy(headHtml, slot.identity)
+    if (replacement || template.policyResourceStart !== undefined || template.baseSlot) {
+      // Resolve retained singletons and apply managed policies before retained resources.
+      const headOpen = '<head>'
+      const headClose = '</head>'
+      const rendered = headOpen + headTags + headClose
+      const scan = scanTemplate(rendered, true, true)
+      if (scan.headClose === rendered.length - headClose.length) {
+        const moves: { start: number, end: number, markup: string }[] = []
+        const removals: { start: number, end: number }[] = []
+        for (const { tag } of scan.headElements) {
+          const isPolicy = isMetaPragma(tag, CSP_DIRECTIVE) && !!decodeAttribute(tag.attributes?.content || '').trim()
+          if (!isPolicy && !(tag.name === 'base' && template.baseSlot))
+            continue
+          const start = tag.start - headOpen.length
+          const end = tag.end - headOpen.length
+          const target = tag.name === 'base'
+            ? template.baseSlot
+            : slot && replacement?.start === start && replacement.end === end
+              ? slot
+              : template.policyResourceStart === undefined ? undefined : { start: template.policyResourceStart, end: template.policyResourceStart }
+          if (!target)
+            continue
+          const markup = headTags.slice(start, end)
+          moves.push({ ...target, markup })
+          // Keep the replacement slot and extend the same restriction to earlier resources.
+          if (isPolicy && target === slot && template.policyResourceStart !== undefined) {
+            moves.push({ start: template.policyResourceStart, end: template.policyResourceStart, markup })
+          }
+          const trailingLineBreak = headTags[end] === '\n'
+          removals.push({
+            start: !trailingLineBreak && headTags[start - 1] === '\n' ? start - 1 : start,
+            end: end + (trailingLineBreak ? 1 : 0),
+          })
+        }
+        moves.sort((a, b) => a.start - b.start || a.end - b.end)
+        for (const move of moves) {
+          parts.push(html.substring(lastIndex, move.start), move.markup)
+          lastIndex = move.end
+        }
+        for (const range of removals.reverse())
+          headTags = headTags.slice(0, range.start) + headTags.slice(range.end)
+      }
+    }
     parts.push(html.substring(lastIndex, indexes.headTagEnd))
-    parts.push(headHtml.headTags)
+    parts.push(headTags)
     lastIndex = indexes.headTagEnd
   }
 
