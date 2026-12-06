@@ -39,9 +39,9 @@ npm install unhead
 ```
 
 > [!TIP]
-> Generate an Agent Skill for this package using [skilld](https://github.com/harlan-zw/skilld):
+> Use the [Unhead Agent Skill](https://skilld.dev/gh/unjs/unhead) with [skilld](https://skilld.dev):
 > ```bash
-> npx skilld add unhead
+> npx skilld run unjs/unhead/unhead-vue
 > ```
 
 Visit the [documentation site](https://unhead.unjs.io/) for guides and API references.
