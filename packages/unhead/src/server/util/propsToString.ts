@@ -31,7 +31,7 @@ function stringifyProps(props: Record<string, any>, escapeAmpersands: boolean) {
     let value = props[key]
 
     // class (set) and style (map)
-    if (typeof value !== 'string') {
+    if (value !== null && typeof value !== 'string') {
       if (key === 'class') {
         let out = ''
         for (const c of value) out += out ? ` ${c}` : c
