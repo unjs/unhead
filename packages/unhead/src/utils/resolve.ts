@@ -98,10 +98,15 @@ export function dedupeTags(ctx: ResolveTagsContext, contentKey?: (tag: HeadTag) 
       const nextAttrs = resolveTagAttrs(next)
       const attrs = { ...prevAttrs }
       for (const p in nextAttrs) {
+        const value = nextAttrs[p]
+        if (value === null) {
+          attrs[p] = null as any
+          continue
+        }
         // @ts-expect-error untyped - style is Map, class is Set at runtime
         attrs[p] = p === 'style'
-          ? new Map([...(prevAttrs.style || []) as any, ...nextAttrs[p] as any])
-          : p === 'class' ? new Set([...(prevAttrs.class || []) as any, ...nextAttrs[p] as any]) : nextAttrs[p]
+          ? new Map([...(prevAttrs.style || []) as any, ...value as any])
+          : p === 'class' ? new Set([...(prevAttrs.class || []) as any, ...value as any]) : value
       }
       ctx.tagMap.set(k, { ...next, attrs, props: attrs })
     }
