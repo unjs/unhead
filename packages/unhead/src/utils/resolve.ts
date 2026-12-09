@@ -93,10 +93,15 @@ export function dedupeTags(ctx: ResolveTagsContext, contentKey?: (tag: HeadTag) 
     if (strategy === 'merge') {
       const props = { ...prev.props }
       for (const p in next.props) {
+        const value = next.props[p]
+        if (value === null) {
+          props[p] = null as any
+          continue
+        }
         // @ts-expect-error untyped - style is Map, class is Set at runtime
         props[p] = p === 'style'
-          ? new Map([...(prev.props.style || []) as any, ...next.props[p] as any])
-          : p === 'class' ? new Set([...(prev.props.class || []) as any, ...next.props[p] as any]) : next.props[p]
+          ? new Map([...(prev.props.style || []) as any, ...value as any])
+          : p === 'class' ? new Set([...(prev.props.class || []) as any, ...value as any]) : value
       }
       ctx.tagMap.set(k, { ...next, props })
     }
