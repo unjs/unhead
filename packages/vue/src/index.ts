@@ -1,7 +1,7 @@
 export { unheadVueComposablesImports } from './autoImports'
 export { injectHead, useHead, useHeadSafe, useScript, useSeoMeta, useServerHead, useServerHeadSafe, useServerSeoMeta } from './composables'
 export { headSymbol } from './install'
-export type * from './scripts/index'
+export type { AsVoidFunctions, EventHandlerOptions, RecordingEntry, ScriptInstance, UseFunctionType, UseScriptContext, UseScriptContextOptions, UseScriptInput, UseScriptLoader, UseScriptLoaderInput, UseScriptLoaderOptions, UseScriptOptions, UseScriptResolvedInput, UseScriptResolver, UseScriptReturn, UseScriptScopeReturn, UseScriptStatus, UseScriptTrigger, VueScriptInstance, VueScriptScope, WarmupStrategy } from './scripts'
 export type * from './types'
 export { resolveUnrefHeadInput } from './utils'
 export { VueHeadMixin } from './VueHeadMixin'
