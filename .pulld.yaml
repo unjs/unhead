@@ -7,6 +7,21 @@ preset: strict
 prConformance:
   authors:
     - harlan-zw
+classifierMode: observe
+
+systemProfile:
+  productType: monorepo
+  description: Framework-agnostic document head, SEO meta, Schema.org, and script manager monorepo (unhead) supporting streaming SSR, Capo.js tag sorting, Vite transforms, and Vue, React, Solid, Svelte, and Angular adapters.
+  highCostFailureModes:
+    - Breaking HTML attribute or tag escaping in SSR rendering (renderSSRHead, transformHtmlTemplate) or the safe plugin
+    - Introducing SSR-to-DOM hydration mismatches, duplicate head tags, or broken streaming SSR flush ordering
+    - Regressing core runtime bundle size, tree-shaking, or hot-path rendering CPU across downstream frameworks like Nuxt
+    - Breaking cross-framework adapter parity or TypeScript exports across Vue, React, Solid, Svelte, Angular, and Schema.org packages
+  invariants:
+    - SSR tag serialization and template transforms escape untrusted attribute values and preserve valid HTML structure
+    - Tag deduplication, Capo.js weight sorting, and DOM patching produce deterministic head state across SSR and client updates
+    - Core packages stay minimal, tree-shakeable, and free of unintended framework or Node-only runtime dependencies
+    - Framework adapters and bundler plugins preserve public composable APIs and type narrowing across workspace packages
 
 review:
   roles:
