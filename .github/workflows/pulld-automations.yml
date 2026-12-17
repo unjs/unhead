@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   automation:
-    uses: harlan-zw/pulld/.github/workflows/automations.yml@v0
+    uses: harlan-zw/pulld/.github/workflows/automations.yml@f4716e2d3a0d7a6f8f3e698fe554fad3a7d6572d # v0
     secrets:
       PULLD_APP_PRIVATE_KEY: ${{ secrets.PULLD_APP_PRIVATE_KEY }}
       PULLD_GITHUB_TOKEN: ${{ secrets.PULLD_GITHUB_TOKEN }}
