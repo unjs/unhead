@@ -121,4 +121,18 @@ describe('defineItemList', () => {
       expect(list!.itemListOrder).toBe('Ranked by popularity')
     })
   })
+
+  it.each([
+    ['one explicit position', [undefined, 1, undefined], [2, 1, 3]],
+    ['sparse explicit positions', [undefined, 3, undefined, 10, undefined], [1, 3, 2, 10, 4]],
+    ['no explicit position', [undefined, undefined], [1, 2]],
+  ])('numbers items around explicit positions: %s', async (_, positions, expected) => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineItemList({
+        itemListElement: positions.map((position, i) => ({ name: `Item ${i}`, item: `/${i}`, position })),
+      })])
+      const list = injectSchemaOrg(head).find((n: any) => n['@type'] === 'ItemList') as any
+      expect(list.itemListElement.map((item: any) => item.position)).toEqual(expected)
+    })
+  })
 })

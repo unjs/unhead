@@ -1,8 +1,8 @@
 import type { NodeRelations, OptionalSchemaOrgPrefix, Thing } from '../../types'
 import type { ListItem } from '../ListItem'
-import { defineSchemaOrgResolver, resolveRelation } from '../../core'
-import { setIfEmpty, withBase } from '../../utils'
-import { listItemResolver } from '../ListItem'
+import { defineSchemaOrgResolver } from '../../core'
+import { withBase } from '../../utils'
+import { resolveListItems } from '../ListItem/resolveListItems'
 
 type ItemListOrderType = 'ItemListOrderAscending' | 'ItemListOrderDescending' | 'ItemListUnordered'
 
@@ -38,16 +38,8 @@ export const itemListResolver = defineSchemaOrgResolver<ItemList>({
   resolve(node, ctx) {
     if (node.itemListOrder && ITEM_LIST_ORDER_TYPES.has(node.itemListOrder))
       node.itemListOrder = withBase(node.itemListOrder, 'https://schema.org/')
-    if (node.itemListElement) {
-      let index = 1
-
-      node.itemListElement = resolveRelation(node.itemListElement, ctx, listItemResolver, {
-        array: true,
-        afterResolve(node) {
-          setIfEmpty(node, 'position', index++)
-        },
-      })
-    }
+    if (node.itemListElement)
+      node.itemListElement = resolveListItems(node.itemListElement, ctx)
     return node
   },
 })
