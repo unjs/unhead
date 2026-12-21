@@ -16,7 +16,6 @@ import { defineSchemaOrgResolver, resolveRelation } from '../../core'
 import {
   IdentityId,
   idReference,
-  resolvableDateToDate,
   resolvableDateToIso,
   setIfEmpty,
   withBase,
@@ -199,28 +198,16 @@ export const eventResolver = defineSchemaOrgResolver<Event>({
     const isOnline = node.eventStatus === 'https://schema.org/EventMovedOnline'
       || node.eventAttendanceMode === 'https://schema.org/OnlineEventAttendanceMode'
 
-    // dates
-    const resolveDate = (date: ResolvableDate) => {
-      if (!isOnline && date instanceof Date && date.getHours() === 0 && date.getMinutes() === 0)
-        return resolvableDateToDate(date)
-      return isOnline ? resolvableDateToIso(date)! : date
-    }
-
-    const dates = ['startDate', 'endDate'] as const
-    // offline events can be passed as simple date strings because it will use the event location
-    dates.forEach((date) => {
-      if (!isOnline) {
-        if (node[date])
-          node[date] = resolveDate(node[date])
+    // Keep offline dates as supplied: JSON serialization retains Date instants,
+    // while date-only strings still describe calendar days at the event location.
+    if (isOnline) {
+      node.startDate = resolvableDateToIso(node.startDate)
+      node.endDate = resolvableDateToIso(node.endDate)
+      if (node.previousStartDate) {
+        node.previousStartDate = Array.isArray(node.previousStartDate)
+          ? node.previousStartDate.map(date => resolvableDateToIso(date)!)
+          : resolvableDateToIso(node.previousStartDate)
       }
-      else {
-        node[date] = resolvableDateToIso(node[date])
-      }
-    })
-    if (node.previousStartDate) {
-      node.previousStartDate = Array.isArray(node.previousStartDate)
-        ? node.previousStartDate.map(resolveDate)
-        : resolveDate(node.previousStartDate)
     }
     setIfEmpty(node, 'endDate', node.startDate)
     return node
