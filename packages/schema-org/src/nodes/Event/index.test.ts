@@ -155,6 +155,52 @@ describe('defineEvent', () => {
     })
   })
 
+  it('keeps Date instants when merging offline events with the same id', async () => {
+    const firstStart = new Date(2027, 0, 15)
+    const startDate = new Date(2027, 0, 16)
+    const previousStartDate = new Date(2027, 0, 14)
+
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineEvent({ name: 'Original', startDate: firstStart, previousStartDate: firstStart }),
+        defineEvent({ name: 'Rescheduled', startDate, previousStartDate }),
+      ])
+
+      const graph = await injectSchemaOrg(head)
+
+      expect(graph).toHaveLength(1)
+      expect(graph[0]).toMatchObject({
+        name: 'Rescheduled',
+        startDate: startDate.toISOString(),
+        endDate: startDate.toISOString(),
+        previousStartDate: previousStartDate.toISOString(),
+      })
+    })
+  })
+
+  it('keeps offline previous-start instants and date strings in merged arrays', async () => {
+    const previousStartDate = new Date(2027, 0, 14)
+    const olderStartDate = new Date(2027, 0, 11)
+    const calendarDate = '2027-01-13'
+    const offsetDate = '2027-01-12T00:00:00-05:00'
+
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineEvent({ name: 'Original', previousStartDate: [previousStartDate, calendarDate] }),
+        defineEvent({ name: 'Rescheduled', previousStartDate: [olderStartDate, offsetDate] }),
+      ])
+
+      const [event] = await injectSchemaOrg(head)
+
+      expect(event.previousStartDate).toEqual([
+        previousStartDate.toISOString(),
+        calendarDate,
+        olderStartDate.toISOString(),
+        offsetDate,
+      ])
+    })
+  })
+
   it('uses the start instant for a missing end date', async () => {
     const startDate = new Date(2021, 10, 10, 0)
 
