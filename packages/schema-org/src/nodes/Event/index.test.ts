@@ -265,6 +265,30 @@ describe('defineEvent', () => {
   })
 
   it.each([
+    ['/events/concert', 'https://example.com/events/concert'],
+    ['#concert', 'https://example.com/#concert'],
+    ['//events.example/concert', '//events.example/concert'],
+    ['https://events.example/concert', 'https://events.example/concert'],
+    ['concert', 'concert'],
+  ])('resolves the event url against the host: %s', async (url, expected) => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineEvent({ name: 'Concert', url })])
+
+      const [event] = await injectSchemaOrg(head)
+      expect(event.url).toBe(expected)
+    })
+  })
+
+  it('resolves the event url against a host with a base path', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineEvent({ name: 'Concert', url: '/events/concert' })])
+
+      const [event] = await injectSchemaOrg(head)
+      expect(event.url).toBe('https://example.com/app/events/concert')
+    }, { host: 'https://example.com/app/' })
+  })
+
+  it.each([
     ['//locations.example/room', '//locations.example/room'],
     ['https://locations.example/room', 'https://locations.example/room'],
     ['#room', 'https://example.com/#room'],
