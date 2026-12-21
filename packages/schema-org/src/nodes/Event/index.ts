@@ -198,16 +198,22 @@ export const eventResolver = defineSchemaOrgResolver<Event>({
     const isOnline = node.eventStatus === 'https://schema.org/EventMovedOnline'
       || node.eventAttendanceMode === 'https://schema.org/OnlineEventAttendanceMode'
 
-    // Keep offline dates as supplied: JSON serialization retains Date instants,
-    // while date-only strings still describe calendar days at the event location.
-    if (isOnline) {
-      node.startDate = resolvableDateToIso(node.startDate)
-      node.endDate = resolvableDateToIso(node.endDate)
-      if (node.previousStartDate) {
-        node.previousStartDate = Array.isArray(node.previousStartDate)
-          ? node.previousStartDate.map(date => resolvableDateToIso(date)!)
-          : resolvableDateToIso(node.previousStartDate)
-      }
+    const resolveDate = (date: ResolvableDate | undefined) => {
+      if (isOnline)
+        return resolvableDateToIso(date)
+      // Normalize valid Date instances before graph merging treats them as objects.
+      // Keep offline strings unchanged, including calendar dates and explicit offsets.
+      if (date instanceof Date && Number.isFinite(date.getTime()))
+        return date.toISOString()
+      return date
+    }
+
+    node.startDate = resolveDate(node.startDate)
+    node.endDate = resolveDate(node.endDate)
+    if (node.previousStartDate) {
+      node.previousStartDate = Array.isArray(node.previousStartDate)
+        ? node.previousStartDate.map(date => resolveDate(date)!)
+        : resolveDate(node.previousStartDate)
     }
     setIfEmpty(node, 'endDate', node.startDate)
     return node
