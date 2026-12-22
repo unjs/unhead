@@ -366,6 +366,16 @@ export function register(head) {
     expect(output.replace(/ data-hid="~[\w-]{11}"/g, '')).toBe(await render(code, false, input))
   })
 
+  it.each(['unhead/lazy', '@unhead/vue/lazy'])('gives static pushes on a head from %s the same key as the server', async (source) => {
+    const code = (from: string) => `import * as server from '${from}'
+    const head = server.createHead()
+    head.push({ script: [{ innerHTML: ${JSON.stringify(js)} }] })`
+
+    const output = await render(code(source), true)
+    expect(output).toMatch(/data-hid="~[\w-]{11}"/)
+    expect(output).toBe(await render(code('unhead/server'), true))
+  })
+
   it('leaves pushes on shadowed or foreign receivers alone', async () => {
     const code = `import * as server from 'unhead/server'
     const head = server.createHead()

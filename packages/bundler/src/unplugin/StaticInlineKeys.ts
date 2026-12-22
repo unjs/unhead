@@ -11,7 +11,7 @@ import { isVueScriptRequest, JS_EXT_RE, NODE_MODULES_RE, SOURCE_FILE_RE, splitTr
 
 const HEAD_FUNCTIONS = new Set(['useHead', 'useServerHead'])
 const HEAD_IMPORT_RE = /^(?:unhead|@unhead\/(?:vue|react|solid-js|svelte)|#imports|#app(?:\/composables\/head)?|#unhead\/composables|nuxt\/app)$/
-const HEAD_FACTORY_IMPORT_RE = /^(?:unhead|@unhead\/(?:vue|react|solid-js|svelte))\/(?:client|server)$/
+const HEAD_FACTORY_IMPORT_RE = /^(?:unhead|@unhead\/(?:vue|react|solid-js|svelte))\/(?:client|server|lazy)$/
 const HEAD_INJECT_IMPORTS = new Set(['@unhead/vue', '#app', '#app/composables/head', '#unhead/composables', 'nuxt/app'])
 const DIRECTORY_PATTERN_RE = /^\^((?:[^.\\^$*+?()[\]{}|]|\\(?:[\\/.*+?^${}()|[\]-]|x[\da-f]{2}|u[\da-f]{4}))+)$/i
 const PATH_ESCAPE_RE = /\\(?:x([\da-f]{2})|u([\da-f]{4})|(.))/gi
