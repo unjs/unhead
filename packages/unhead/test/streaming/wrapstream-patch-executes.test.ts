@@ -85,7 +85,7 @@ describe('the patch a bare wrapStream emits', () => {
       metadata: document.querySelector('meta[name="content-language"]')?.getAttribute('content'),
     }).toEqual({
       title: 'Guest guide',
-      script: '//',
+      script: '// %pageTitle',
       language: 'en',
       metadata: 'Guide',
     }))

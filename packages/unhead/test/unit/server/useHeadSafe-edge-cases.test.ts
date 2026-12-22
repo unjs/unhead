@@ -66,7 +66,7 @@ describe('useHeadSafe edge cases', () => {
       title: document.title,
       description: document.querySelector('meta[name="description"]')?.getAttribute('content'),
       script: document.querySelector('script')?.textContent,
-    }).toEqual({ title: '', description: 'Guide', script: '//' })
+    }).toEqual({ title: '', description: 'Guide', script: '// %pageTitle' })
   })
 
   it.each(['name', 'property'])('keeps app pragmas separate from safe %s metadata', (selector) => {
@@ -151,9 +151,9 @@ describe('useHeadSafe edge cases', () => {
     }).toEqual({
       title: 'Guide | Example',
       description: 'Guide',
-      directive: safe ? '' : 'Guide',
-      stylesheet: safe ? '/assets//guide.css' : '/assets/Guide/guide.css',
-      script: safe ? '//' : '// Guide',
+      directive: safe ? '%pageTitle' : 'Guide',
+      stylesheet: safe ? '/assets/%pageTitle/guide.css' : '/assets/Guide/guide.css',
+      script: safe ? '// %pageTitle' : '// Guide',
     })
   })
 
@@ -470,7 +470,8 @@ describe('useHeadSafe edge cases', () => {
       const head = createServerHeadWithContext({
         plugins: [TemplateParamsPlugin],
       })
-      head.push({ templateParams: { href: 'data:text/css,p%7Bcolor%3Ablue%7D' } })
+      // Safe input cannot set template params, so an app parameter fills the safe link.
+      head.push({ templateParams: { href: 'data:text/css,body{display:none}' } })
       useHeadSafe(head, {
         link: [{ rel: 'stylesheet', href: '%href' }],
       })

@@ -1,22 +1,15 @@
 import type { HeadTag } from '../types'
-import { MetaTagsArrayable, TagsWithInnerContent, UniqueTags } from './const'
+import { TagsWithInnerContent, UniqueTags } from './const'
 
 const META_NOREWRITE_RE = /^(?:viewport|description|keywords|robots)$/
-const META_KEY_ATTRS = ['http-equiv', 'name', 'property'] as const
+const META_ARRAYABLE_RE = /^(?:(?:theme-color|google-site-verification|author|og:locale:alternate|(?:article|book):(?:author|tag))$|(?:og:(?:image|video|audio)|twitter:image)(?::|$))/
 
 export function isMetaArrayDupeKey(v: string) {
   const i = v.indexOf(':')
-  if (i === -1)
-    return false
-  const key = v.slice(i + 1)
-  return MetaTagsArrayable.has(key)
-    || key.startsWith('og:image:')
-    || key.startsWith('og:video:')
-    || key.startsWith('og:audio:')
-    || key.startsWith('twitter:image:')
+  return i !== -1 && META_ARRAYABLE_RE.test(v.slice(i + 1))
 }
 
-export function dedupeKey<T extends HeadTag>(tag: T): string | undefined {
+export function dedupeKey<T extends HeadTag>(tag: T, skipContent?: boolean): string | undefined {
   const { props, tag: t, key } = tag
   if (UniqueTags.has(t))
     return t
@@ -30,12 +23,12 @@ export function dedupeKey<T extends HeadTag>(tag: T): string | undefined {
   if (props.charset)
     return 'charset'
   if (t === 'meta') {
-    for (const n of META_KEY_ATTRS) {
-      const v = props[n]
-      if (v !== undefined) {
-        const scope = n === 'http-equiv' ? 'http-equiv' : 'meta'
-        return `${scope}:${v}${(typeof v !== 'string' || !v.includes(':')) && !META_NOREWRITE_RE.test(v) && key ? `:key:${key}` : ''}`
-      }
+    // A directive has its own scope, so a named meta tag cannot replace it.
+    const directive = props['http-equiv']
+    const v = directive !== undefined ? directive : props.name !== undefined ? props.name : props.property
+    if (v !== undefined) {
+      const k = `${directive !== undefined ? 'http-equiv' : 'meta'}:${v}`
+      return key && (typeof v !== 'string' || !v.includes(':')) && !META_NOREWRITE_RE.test(v) ? `${k}:key:${key}` : k
     }
   }
   if (key)
@@ -45,7 +38,7 @@ export function dedupeKey<T extends HeadTag>(tag: T): string | undefined {
   // after key/id so an explicit key still allows multiple links with the same rel + href
   if (t === 'link' && props.rel && props.href)
     return `link:${props.rel}:${props.href}`
-  return TagsWithInnerContent.has(t) && (tag.textContent || tag.innerHTML) ? `${t}:content:${tag.textContent || tag.innerHTML}` : undefined
+  return !skipContent && TagsWithInnerContent.has(t) && (tag.textContent || tag.innerHTML) ? `${t}:content:${tag.textContent || tag.innerHTML}` : undefined
 }
 
 export function hashTag(tag: HeadTag): string {

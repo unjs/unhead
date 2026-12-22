@@ -99,4 +99,54 @@ describe('defineItemList', () => {
       `)
     })
   })
+
+  it('expands the list order to a schema.org value', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineItemList({
+        itemListOrder: 'ItemListOrderDescending',
+        itemListElement: [defineListItem({ name: 'First', url: '/first' })],
+      })])
+      const list = (await injectSchemaOrg(head)).find((n: any) => n['@type'] === 'ItemList')
+      expect(list!.itemListOrder).toBe('https://schema.org/ItemListOrderDescending')
+    })
+  })
+
+  it('keeps a free text list order', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineItemList({
+        itemListOrder: 'Ranked by popularity',
+        itemListElement: [defineListItem({ name: 'First', url: '/first' })],
+      })])
+      const list = (await injectSchemaOrg(head)).find((n: any) => n['@type'] === 'ItemList')
+      expect(list!.itemListOrder).toBe('Ranked by popularity')
+    })
+  })
+
+  it.each([
+    ['one explicit position', [undefined, 1, undefined], [2, 1, 3]],
+    ['sparse explicit positions', [undefined, 3, undefined, 10, undefined], [1, 3, 2, 10, 4]],
+    ['no explicit position', [undefined, undefined], [1, 2]],
+  ])('numbers items around explicit positions: %s', async (_, positions, expected) => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineItemList({
+        itemListElement: positions.map((position, i) => ({ name: `Item ${i}`, item: `/${i}`, position })),
+      })])
+      const list = injectSchemaOrg(head).find((n: any) => n['@type'] === 'ItemList') as any
+      expect(list.itemListElement.map((item: any) => item.position)).toEqual(expected)
+    })
+  })
+
+  it('does not reuse a position given as a numeric string', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineItemList({
+        itemListElement: [
+          { name: 'First' },
+          { name: 'Second', position: '2' as unknown as number },
+          { name: 'Third' },
+        ],
+      })])
+      const list = injectSchemaOrg(head).find((n: any) => n['@type'] === 'ItemList') as any
+      expect(list.itemListElement.map((item: any) => item.position)).toEqual([1, '2', 3])
+    })
+  })
 })

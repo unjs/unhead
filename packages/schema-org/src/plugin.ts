@@ -2,7 +2,7 @@ import type { HeadPlugin, HeadTag, Unhead } from 'unhead/types'
 import type { SchemaOrgGraph } from './core/graph'
 import type { MetaInput, ResolvedMeta } from './types'
 import { defineHeadPlugin, TemplateParamsPlugin } from 'unhead/plugins'
-import { hasOwn, processTemplateParams, unpackMeta } from 'unhead/utils'
+import { hasOwn, processTemplateParams } from 'unhead/utils'
 import {
   createSchemaOrgGraph,
 } from './core/graph'
@@ -40,8 +40,6 @@ export interface PluginSchemaOrgOptions {
 export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () => Partial<MetaInput> = () => ({}), options?: PluginSchemaOrgOptions) {
   let graph: SchemaOrgGraph
   let resolvedMeta: Partial<ResolvedMeta> = {}
-  // Kept apart from resolvedMeta: a canonical only fills `url` when no source sets one.
-  let canonical: string | undefined
   return defineHeadPlugin((head: Unhead): HeadPlugin => {
     head.use(TemplateParamsPlugin)
     function collectMeta(props: Record<string, unknown>) {
@@ -52,8 +50,29 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
       else if (props.property === 'og:image')
         resolvedMeta.image = props.content
     }
+    function collectFlatMeta(props: Record<string, unknown>) {
+      if (typeof props.description === 'string')
+        resolvedMeta.description = props.description
+      // Match unpackMeta ordering: array/object ogImage entries resolve before primitive strings,
+      // and primitive ogImage/ogImageUrl strings resolve in property insertion order.
+      const ogImage = props.ogImage
+      if (Array.isArray(ogImage)) {
+        for (const item of ogImage) {
+          const url = typeof item === 'string' ? item : (item as Record<string, unknown> | null)?.url
+          if (typeof url === 'string')
+            resolvedMeta.image = url
+        }
+      }
+      else if (ogImage && typeof ogImage === 'object' && typeof (ogImage as Record<string, unknown>).url === 'string' && (ogImage as Record<string, unknown>).url !== '') {
+        resolvedMeta.image = (ogImage as Record<string, unknown>).url as string
+      }
+      for (const key in props) {
+        if ((key === 'ogImage' || key === 'ogImageUrl') && typeof props[key] === 'string')
+          resolvedMeta.image = props[key] as string
+      }
+    }
     function collectTag(tag: HeadTag) {
-      if (tag.tag === 'script' && tag.props.type === 'application/ld+json' && (tag.props.nodes || tag.key === 'schema-org-graph')) {
+      if (isSchemaOrgTag(tag)) {
         // this is a bit expensive, load in seperate chunk
         const nodes = tag.props.nodes
         if (nodes) {
@@ -79,17 +98,13 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
       // useSeoMeta() packs its meta into one `_flatMeta` tag. FlatMetaPlugin may
       // unpack it before or after this hook, so read both shapes.
       else if (tag.tag === '_flatMeta') {
-        for (const props of unpackMeta(tag.props))
-          collectMeta(props as Record<string, unknown>)
+        collectFlatMeta(tag.props as Record<string, unknown>)
       }
       else if (tag.tag === 'htmlAttrs' && typeof tag.props.lang === 'string') {
         resolvedMeta.inLanguage = tag.props.lang
       }
       else if (tag.tag === 'title' && tag.textContent != null && typeof tag.textContent !== 'function') {
         resolvedMeta.title = String(tag.textContent)
-      }
-      else if (tag.tag === 'link' && tag.props.rel === 'canonical' && typeof tag.props.href === 'string') {
-        canonical = tag.props.href
       }
       // use template params
       else if (tag.tag === 'templateParams' && tag.props.schemaOrg) {
@@ -108,7 +123,6 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
           graph.nodes = []
           graph.nodeIndex.clear()
           resolvedMeta = {}
-          canonical = undefined
           for (const entry of ctx.entries) {
             if (entry._tags) {
               if (entry._tags.some(isSchemaOrgTag)) {
@@ -125,11 +139,13 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
             collectTag(tag)
         },
         'tags:resolve': (ctx) => {
+          // Read after dedupe, so it is the canonical link that renders. It only fills `url` when no source sets one.
+          const canonical = ctx.tags.find((tag: HeadTag) => tag.tag === 'link' && tag.props.rel === 'canonical' && typeof tag.props.href === 'string')?.props.href as string | undefined
           // find the schema.org node, should be a single instance
           for (const k in ctx.tags) {
             const tag = ctx.tags[k]
             // nodes can resolve to nullish at runtime (reactive no-op input), match by key too
-            if (tag.tag === 'script' && tag.props.type === 'application/ld+json' && (tag.props.nodes || tag.key === 'schema-org-graph')) {
+            if (isSchemaOrgTag(tag)) {
               delete tag.props.nodes
               const graphMeta = { ...(meta?.() || {}), ...config, ...resolvedMeta }
               if (canonical && !graphMeta.url)
@@ -142,15 +158,18 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
               }
               // eslint-disable-next-line node/prefer-global/process
               const minify = options?.minify || process.env.NODE_ENV === 'production'
-              tag.innerHTML = JSON.stringify({
+              const payload = {
                 '@context': 'https://schema.org',
                 '@graph': resolvedGraph,
-              }, (_, value) => {
-                // process template params here
-                if (typeof value === 'string')
-                  return processTemplateParams(value, head._templateParams!, head._separator!)
-                return value
-              }, minify ? 0 : 2)
+              }
+              const space = minify ? 0 : 2
+              const raw = JSON.stringify(payload, undefined, space)
+              tag.innerHTML = raw.includes('%')
+                ? JSON.stringify(payload, (_, value) =>
+                    typeof value === 'string'
+                      ? processTemplateParams(value, head._templateParams!, head._separator!)
+                      : value, space)
+                : raw
               return
             }
           }

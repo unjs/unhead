@@ -6,7 +6,7 @@ export type StreamQueue = Pick<StreamingGlobal, '_q'> & Partial<StreamingGlobal>
 export function bindStreamHead(
   queue: StreamQueue,
   head: Unhead<any>,
-  push: (input: SerializableHead, safe: boolean) => number | undefined = (input, safe) => head.push(input, { _streamed: true, _safe: safe })._i,
+  push: (input: SerializableHead, safe?: true) => number | undefined = (input, safe) => head.push(input, { _streamed: true, _safe: safe })._i,
 ) {
   let pending: StreamedHeadEntry[][] | undefined
   function replay(batches: StreamedHeadEntry[][]) {
@@ -16,10 +16,10 @@ export function bindStreamHead(
     try {
       // Hooks can enqueue a patch during replay. Apply it after the existing backlog.
       for (const batch of batches) {
-        for (const streamed of batch) {
-          const safe = streamed?._safe === true
-          const input = safe ? { ...streamed, _safe: undefined } : streamed
-          const id = push(input, safe)
+        for (const input of batch) {
+          // The server marks filtered useHeadSafe() input. Template parameters keep its title out of scripts.
+          const { _safe, ...rest } = (input || {}) as StreamedHeadEntry
+          const id = push(_safe ? rest : input, _safe)
           const entry = id === undefined ? undefined : head.entries.get(id)
           if (entry)
             entry._streamed = true
