@@ -22,6 +22,8 @@ export interface HeadEntry<Input> {
    * @internal
    */
   _i: number
+  /** Sort order when it differs from the stable entry index. @internal */
+  _order?: number
   /**
    * Resolved tags
    *
@@ -46,6 +48,8 @@ export interface HeadEntry<Input> {
    * @internal
    */
   _o?: Input
+  /** @internal */
+  _streamed?: true
 }
 
 export interface HeadPluginOptions extends CreateHeadOptions {
@@ -123,6 +127,11 @@ export interface CreateHeadOptions {
    * @internal
    */
   _precomputed?: (entry: HeadEntry<any>, tagWeight: (tag: HeadTag) => number, hooks: Record<string, unknown[] | undefined>) => HeadTag[] | undefined
+  /**
+   * Server-only content key factory so client bundles tree-shake SSR content deduplication.
+   * @internal
+   */
+  _contentKey?: () => (tag: HeadTag) => string | undefined
 }
 
 export interface CreateServerHeadOptions extends CreateHeadOptions {
@@ -229,6 +238,11 @@ export interface HeadEntryOptions extends TagPosition, TagPriority, ProcessesTem
    */
   _index?: number
   /**
+   * Entry arrived through the server stream.
+   * @internal
+   */
+  _streamed?: true
+  /**
    * Source location for devtools tracing.
    * @internal
    */
@@ -280,6 +294,12 @@ export interface Unhead<Input = ResolvableHead, RenderResult = unknown> {
    * @internal
    */
   _h: number
+  /**
+   * Set after the first SSR resolve so repeated renders on the same head cache entry tags.
+   *
+   * @internal
+   */
+  _r?: true
   // client-specific (optional)
   /**
    * @internal
@@ -309,6 +329,8 @@ export interface Unhead<Input = ResolvableHead, RenderResult = unknown> {
    * @internal
    */
   _scripts?: Record<string, any>
+  /** @internal */
+  _load?: () => Promise<void>
   /**
    * @internal
    */
@@ -321,6 +343,8 @@ export interface Unhead<Input = ResolvableHead, RenderResult = unknown> {
    * @internal
    */
   _title?: string
+  /** Safety provenance of the raw title, before title template resolution. @internal */
+  _titleSafe?: boolean
   /**
    * @internal
    */
