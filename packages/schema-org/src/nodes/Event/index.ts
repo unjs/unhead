@@ -79,7 +79,7 @@ export interface EventSimple extends Thing {
    * While this property is listed as expected on a number of common types, it can be used in others.
    * In that case, using a second type, such as Product or a subtype of Product, can clarify the nature of the offer.
    */
-  offers?: NodeRelations<Offer | string>
+  offers?: NodeRelations<Offer | number | string>
   /**
    * An organizer of an Event.
    */
@@ -197,7 +197,15 @@ export const eventResolver = defineSchemaOrgResolver<Event>({
         root: true,
       })
     }
-    node.offers = resolveRelation(node.offers, ctx, offerResolver)
+    // The relation resolver treats zero as a passthrough, but zero is a valid price.
+    const offers = node.offers
+    node.offers = resolveRelation(
+      Array.isArray(offers)
+        ? offers.map(offer => offer === 0 ? { price: 0 } : offer)
+        : offers === 0 ? { price: 0 } : offers,
+      ctx,
+      offerResolver,
+    )
 
     if (node.eventAttendanceMode)
       node.eventAttendanceMode = withBase(node.eventAttendanceMode, 'https://schema.org/') as OptionalSchemaOrgPrefix<EventAttendanceModeTypes>
