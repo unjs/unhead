@@ -18,6 +18,7 @@ import {
   idReference,
   resolvableDateToDate,
   resolvableDateToIso,
+  resolveWithBase,
   setIfEmpty,
   withBase,
 } from '../../utils'
@@ -35,6 +36,11 @@ export interface EventSimple extends Thing {
    * The name of the event.
    */
   name: string
+  /**
+   * The URL of the event.
+   * If a relative path is provided, it will be resolved to absolute.
+   */
+  url?: string
   /**
    * Description of the event.
    * Describe all details of the event to make it easier for users to understand and attend the event.
@@ -143,6 +149,8 @@ export const eventResolver = defineSchemaOrgResolver<Event>({
   ],
   idPrefix: ['url', PrimaryEventId],
   resolve(node, ctx) {
+    if (node.url)
+      node.url = resolveWithBase(ctx.meta.host, node.url)
     if (node.location) {
       const resolveLocation = (location: NodeRelation<Place | VirtualLocation | string>) => {
         const type = typeof location === 'object' && location !== null ? location['@type'] : undefined
@@ -150,7 +158,10 @@ export const eventResolver = defineSchemaOrgResolver<Event>({
           || (typeof location === 'object' && location !== null && (
             type === 'VirtualLocation'
             || (Array.isArray(type) && type.includes('VirtualLocation'))
-            || typeof (location as { url?: unknown }).url !== 'undefined'
+            // an untyped `{ url }` is an online location, unless it also has a physical address
+            || (!type
+              && typeof (location as { url?: unknown }).url !== 'undefined'
+              && typeof (location as { address?: unknown }).address === 'undefined')
           ))
         return isVirtual
           ? resolveRelation(location as NodeRelation<VirtualLocation | string>, ctx, virtualLocationResolver)

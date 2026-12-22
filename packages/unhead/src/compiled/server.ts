@@ -2,10 +2,10 @@ import type { HookableCore } from 'hookable'
 import type { CreateServerHeadOptions, HeadEntryOptions, HeadPluginInput, HeadTag, RenderSSRHeadOptions, ResolvableHead, ServerHeadHooks, SSRHeadPayload, Unhead } from '../types'
 import type { CompiledEntry, CompiledRenderer, CompiledTagsHead, RuntimeTag } from './core'
 import type { CompiledTag, CompiledTags } from './types'
-import { serverPropResolver } from '../server/createHead'
+import { createContentKey, serverPropResolver } from '../server/createHead'
 import { createServerRenderer as createV3Renderer } from '../server/renderSSRHead'
 import { capoTagWeight } from '../server/sort'
-import { propsToString } from '../server/util/propsToString'
+import { propsToString, rootPropsToString } from '../server/util/propsToString'
 import { tagToString } from '../server/util/tagToString'
 import { registerPlugin } from '../unhead'
 import { DupeableTags } from '../utils/const'
@@ -144,9 +144,9 @@ function usePlugin(head: CompiledHead, plugin: HeadPluginInput) {
     const hooks = resolved.hooks || {}
     for (const name in hooks)
       (head._native ||= []).push([name, hooks[name]])
-    // Another plugin with this key has hooks this entry cannot run natively. The same hook
-    // names do not prove the real template params plugin, so that plugin marks itself.
-    head._v3 ||= Object.keys(hooks).join() !== BUILT_IN[key] || (key === 'template-params' && !resolved._native)
+    // Spreading a plugin preserves its marker. Only unchanged hooks can receive shared tags.
+    head._v3 ||= Object.keys(hooks).join() !== BUILT_IN[key]
+      || !resolved._native || Object.keys(hooks).some(name => hooks[name] !== resolved._native[name])
     if (key === 'template-params') {
       head._tp = hooks
     }
@@ -198,7 +198,8 @@ function revive(compiledTag: CompiledTag, p: number, resolve?: (value: string, k
 // with dynamic values. The fast tiers share them across renders and heads, with their HTML
 // cached on them. v3 hands its tags to hooks and to `resolveTags` readers, so each
 // head gets its own, in the shape v3 normalize gives: no `_d` and a hash `_h`
-// without an identity, and the key as `_h` of a tag that may repeat.
+// without an identity, the key as `_h` of a tag that may repeat, and neither one on a tag
+// whose identity is its content, which v3 keys on each resolve.
 function compiledTagsAt(entry: CompiledEntry, v3?: boolean): RuntimeTag[] | undefined {
   const compiledTags = entry._compiled!
   let list = compiledTagCache.get(compiledTags)
@@ -212,6 +213,9 @@ function compiledTagsAt(entry: CompiledEntry, v3?: boolean): RuntimeTag[] | unde
       const tag = revive(compiledTag, (entry._i << 10) + i)
       if (!v3) {
         tag._c = 1
+      }
+      else if (tag._d.startsWith(`${tag.tag}:content:`)) {
+        tag._d = undefined
       }
       else if (!(compiledTag[5]! & FLAG_IDENTITY)) {
         tag._h = tag._d
@@ -272,8 +276,8 @@ function looseTags(entry: CompiledEntry, head: CompiledHead): RuntimeTag[] {
     const tag = tags[i]!
     tag._w = capoTagWeight(tag)
     tag._p = (entry._i << 10) + i
-    tag._d = dedupeKey(tag)
-    if (!tag._d)
+    tag._d = dedupeKey(tag, true)
+    if (!tag._d && !tag.textContent && !tag.innerHTML)
       tag._h = hashTag(tag)
   }
   entry._tags = tags
@@ -374,7 +378,7 @@ const renderer: CompiledRenderer = {
     }
     return html
   },
-  a: propsToString,
+  a: rootPropsToString,
   c(compiledTagsHead) {
     const head = compiledTagsHead as CompiledHead
     const store = head._hookStore
@@ -419,7 +423,8 @@ const renderer: CompiledRenderer = {
     if (_tt)
       ownTags(tags)
     const ctx = { tagMap: new Map(), tags: tags as HeadTag[] }
-    const hasFlatMeta = dedupeTags(ctx)
+    // a loose tag has no `_d` when its identity is its content, and a compiled tag holds that identity as text
+    const hasFlatMeta = dedupeTags(ctx, dedupeKey)
     resolveTitleTemplate(ctx, head)
     valuesToTags(ctx, hasFlatMeta)
     // The v3 hook order: `tags:beforeResolve`, `tags:resolve`, then `tags:afterResolve`. A tag
@@ -627,6 +632,7 @@ export function createHead<T = ResolvableHead>(options: CompiledServerHeadOption
   head.plugins = new Map()
   head.resolvedOptions = {
     _tagWeight: tagWeight,
+    _contentKey: createContentKey,
     // @ts-expect-error untyped
     document: false,
     experimentalStreamKey: options.experimentalStreamKey,

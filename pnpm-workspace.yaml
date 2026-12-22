@@ -41,7 +41,7 @@ allowBuilds:
   vue-demi: true
 
 catalog:
-  '@angular-devkit/build-angular': ^21.2.24
+  '@angular-devkit/build-angular': ^22.1.8
   '@angular/cli': ^22.1.8
   '@angular/common': ^22.1.6
   '@angular/compiler': ^22.1.6
@@ -107,9 +107,10 @@ catalog:
   unplugin: ^3.3.0
   unplugin-vue-components: ^32.1.0
   vite: ^8.3.0
-  vitest: ^5.0.0
+  vitest: ^5.1.2
   vitest-package-exports: ^1.2.0
   vue: ^3.5.42
+  vue-router: 5.3.1
   vue-tsc: ^3.3.11
   vue-vapor: npm:vue@3.6.0-rc.11
   zone.js: ^0.16.3

@@ -22,6 +22,8 @@ export interface HeadEntry<Input> {
    * @internal
    */
   _i: number
+  /** Sort order when it differs from the stable entry index. @internal */
+  _order?: number
   /**
    * Resolved tags
    *
@@ -46,6 +48,8 @@ export interface HeadEntry<Input> {
    * @internal
    */
   _o?: Input
+  /** @internal */
+  _streamed?: true
   /**
    * Set from the `seoMeta` entry option by a head that takes compiled tags, so the option
    * stays out of the entry options. `readEntry` reports it.
@@ -93,11 +97,16 @@ export interface HeadPluginOptions extends CreateHeadOptions {
    */
   memoKey?: (ctx: TagTransformContext) => string | null
   /**
-   * Set by a built-in plugin that the compiled server head runs natively.
+   * Frozen hook identities of a built-in plugin that the compiled server head runs natively.
    *
    * @internal
    */
-  _native?: true
+  _native?: Readonly<Record<string, (...args: any[]) => any>>
+  /**
+   * Filter safe entries before they are streamed.
+   * @internal
+   */
+  _filterStreamInput?: (input: ResolvableHead) => Record<string, unknown> | undefined
 }
 
 export type HeadPluginInput = HeadPluginOptions & { key: string } | (((head: Unhead) => HeadPluginOptions & { key: string }) & { key?: string })
@@ -160,6 +169,17 @@ export interface CreateHeadOptions {
    * @internal
    */
   _tagWeight?: (tag: HeadTag) => number
+  /**
+   * Returns the shared precomputed tags of an entry while they are valid, so the
+   * resolve skips normalizing it. Only the server head sets it.
+   * @internal
+   */
+  _precomputed?: (entry: HeadEntry<any>, tagWeight: (tag: HeadTag) => number, hooks: Record<string, unknown[] | undefined>) => HeadTag[] | undefined
+  /**
+   * Server-only content key factory so client bundles tree-shake SSR content deduplication.
+   * @internal
+   */
+  _contentKey?: () => (tag: HeadTag) => string | undefined
 }
 
 export interface CreateServerHeadOptions extends CreateHeadOptions {
@@ -272,6 +292,11 @@ export interface HeadEntryOptions extends TagPosition, TagPriority, ProcessesTem
    */
   _index?: number
   /**
+   * Entry arrived through the server stream.
+   * @internal
+   */
+  _streamed?: true
+  /**
    * Source location for devtools tracing.
    * @internal
    */
@@ -323,6 +348,12 @@ export interface Unhead<Input = ResolvableHead, RenderResult = unknown> {
    * @internal
    */
   _h: number
+  /**
+   * Set after the first SSR resolve so repeated renders on the same head cache entry tags.
+   *
+   * @internal
+   */
+  _r?: true
   // client-specific (optional)
   /**
    * @internal
@@ -352,6 +383,8 @@ export interface Unhead<Input = ResolvableHead, RenderResult = unknown> {
    * @internal
    */
   _scripts?: Record<string, any>
+  /** @internal */
+  _load?: () => Promise<void>
   /**
    * @internal
    */
@@ -364,6 +397,8 @@ export interface Unhead<Input = ResolvableHead, RenderResult = unknown> {
    * @internal
    */
   _title?: string
+  /** Safety provenance of the raw title, before title template resolution. @internal */
+  _titleSafe?: boolean
   /**
    * @internal
    */
@@ -373,7 +408,13 @@ export interface Unhead<Input = ResolvableHead, RenderResult = unknown> {
    *
    * @internal
    */
-  _stream?: { shellRendered?: true, bodyTags?: any[], seen?: Set<string>, writesBodyTags?: boolean, nonce?: string }
+  _stream?: {
+    shellRendered?: true
+    bodyTags?: [input: ResolvableHead, safe?: boolean][]
+    seen?: Set<string>
+    writesBodyTags?: boolean
+    nonce?: string
+  }
 }
 
 export interface DomState {

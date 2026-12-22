@@ -37,6 +37,7 @@ export function headState(head: any) {
     titleTemplate: head._titleTemplate,
     templateParams: head._templateParams,
     separator: head._separator,
+    titleSafe: head._titleSafe,
   }
 }
 

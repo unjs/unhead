@@ -15,6 +15,18 @@ function logSideEffects(_: unknown, options: { experimentalLogSideEffects?: bool
 }
 
 export default defineBuildConfig([{
+  // The lazy head builds first and alone, so the dist of every other entry stays as it was.
+  // The package exports of the next build do not exist yet, so warnings pass here.
+  externals,
+  clean: true,
+  declaration: true,
+  failOnWarn: false,
+  entries: [
+    { input: 'src/lazy', name: 'lazy' },
+  ],
+  hooks: { 'rollup:options': logSideEffects },
+}, {
+  clean: false,
   // The compiled server head comes from the next build, which then checks the package exports
   failOnWarn: false,
   externals,

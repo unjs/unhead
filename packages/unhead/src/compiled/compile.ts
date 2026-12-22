@@ -201,7 +201,7 @@ function compileTag(tag: HeadTag, identity: string): CompiledTag | string {
     else if (value instanceof Map) {
       props[key] = [...value].map(([k, v]) => `${k}:${v}`).join(';')
     }
-    // v3 throws while it renders a null class or style
+    // v3 renders a null class or style, and merges one, by rules of its own
     else if ((key === 'class' || key === 'style') || (typeof value === 'object' && value !== null)) {
       return `${key} is not a compiled tag value`
     }

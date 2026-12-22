@@ -590,7 +590,7 @@ describe('compile option', () => {
   }
 
   it('adds nothing when off, so builds stay as they are today', () => {
-    const today = ['unhead:remove-server-composables', 'unhead:use-seo-meta-transform', 'unhead:ssr-static-replace', '@unhead/create-head-transform']
+    const today = ['unhead:lazy-head-preload', 'unhead:remove-server-composables', 'unhead:use-seo-meta-transform', 'unhead:ssr-static-replace', '@unhead/create-head-transform']
     expect(Unhead(base, vue).map(plugin => plugin.name)).toEqual(today)
     expect(Unhead({ ...base, compile: false }, vue).map(plugin => plugin.name)).toEqual(today)
     expect(Unhead({ ...base, compile: true }, { framework: '@unhead/react' }).map(plugin => plugin.name)).toEqual(today)
@@ -632,8 +632,8 @@ describe('compile option', () => {
   it('runs after the useSeoMeta transform and minify', async () => {
     const minify = async (code: string) => code.replace(/\s+/g, '')
     const plugins = Unhead({ ...base, compile: true, minify: { js: minify } }, vue)
-    expect(plugins.map(plugin => plugin.name).slice(0, 4))
-      .toEqual(['unhead:remove-server-composables', 'unhead:use-seo-meta-transform', 'unhead:minify-transform', 'unhead:compile-transform'])
+    expect(plugins.map(plugin => plugin.name).slice(0, 5))
+      .toEqual(['unhead:lazy-head-preload', 'unhead:remove-server-composables', 'unhead:use-seo-meta-transform', 'unhead:minify-transform', 'unhead:compile-transform'])
     const code = await pipeline(plugins, `${IMPORTS}useHead({ script: [{ innerHTML: 'var value = 1 ; var other = 2 ;' }] })\nuseSeoMeta({ description: 'x' }, { nuxt })\nuseSeoMeta({ title: 'T' })`, '/src/page.js', server)
     // each call the useSeoMeta transform rewrites carries the marker that `readEntry` reports
     expect(calls(code, { nuxt: 'nuxt' })).toEqual([

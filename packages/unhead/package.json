@@ -1,7 +1,7 @@
 {
   "name": "unhead",
   "type": "module",
-  "version": "3.4.3",
+  "version": "3.5.5",
   "description": "Full-stack <head> manager built for any framework.",
   "author": {
     "name": "Harlan Wilton",
@@ -98,9 +98,17 @@
       "types": "./dist/compiled.d.ts",
       "default": "./dist/compiled.mjs"
     },
+    "./lazy": {
+      "types": "./dist/lazy.d.ts",
+      "default": "./dist/lazy.mjs"
+    },
     "./compiled/server": {
       "types": "./dist/compiled/server.d.ts",
       "default": "./dist/compiled/server.mjs"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "default": "./dist/vite.mjs"
     }
   },
   "main": "dist/index.mjs",
@@ -159,13 +167,20 @@
       "compiled": [
         "dist/compiled.d.ts"
       ],
+      "lazy": [
+        "dist/lazy.d.ts"
+      ],
       "compiled/server": [
         "dist/compiled/server.d.ts"
+      ],
+      "vite": [
+        "dist/vite.d.ts"
       ]
     }
   },
   "files": [
     "*.d.ts",
+    "THIRD-PARTY-NOTICES",
     "dist"
   ],
   "scripts": {
@@ -175,7 +190,7 @@
     "prepack": "pnpm run build"
   },
   "peerDependencies": {
-    "vite": ">=6.4.2"
+    "vite": ">=6.4.6"
   },
   "peerDependenciesMeta": {
     "vite": {
@@ -188,6 +203,7 @@
   },
   "devDependencies": {
     "@rollup/plugin-node-resolve": "catalog:",
+    "esbuild": "catalog:",
     "rollup": "catalog:",
     "vite": "catalog:"
   }

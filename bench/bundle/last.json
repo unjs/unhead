@@ -1,72 +1,92 @@
 {
   "client": {
-    "size": 13753,
-    "gz": 5498,
-    "br": 4982
+    "size": 13986,
+    "gz": 5763,
+    "br": 5277
   },
   "clientFull": {
-    "size": 26125,
-    "gz": 10045,
-    "br": 9110
+    "size": 26900,
+    "gz": 10596,
+    "br": 9677
   },
   "server": {
-    "size": 12666,
-    "gz": 5015,
-    "br": 4544
+    "size": 13983,
+    "gz": 5629,
+    "br": 5143
   },
   "vueClient": {
-    "size": 14894,
-    "gz": 6028,
-    "br": 5464
+    "size": 15050,
+    "gz": 6267,
+    "br": 5712
   },
   "vueClientFull": {
-    "size": 29164,
-    "gz": 11205,
-    "br": 10150
+    "size": 30068,
+    "gz": 11788,
+    "br": 10773
   },
   "vueServer": {
-    "size": 13752,
-    "gz": 5514,
-    "br": 4988
+    "size": 15073,
+    "gz": 6113,
+    "br": 5569
   },
   "reactClient": {
-    "size": 14942,
-    "gz": 5981,
-    "br": 5433
+    "size": 15178,
+    "gz": 6254,
+    "br": 5699
   },
   "reactClientFull": {
-    "size": 29376,
-    "gz": 11179,
-    "br": 10139
+    "size": 30145,
+    "gz": 11711,
+    "br": 10687
   },
   "reactServer": {
-    "size": 13356,
-    "gz": 5304,
-    "br": 4794
+    "size": 14673,
+    "gz": 5894,
+    "br": 5366
   },
   "schemaOrg": {
-    "size": 40011,
-    "gz": 13710,
-    "br": 12320
+    "size": 39412,
+    "gz": 13521,
+    "br": 12231
   },
   "schemaOrgImports": {
     "size": 98,
-    "gz": 110,
-    "br": 90
+    "gz": 111,
+    "br": 81
   },
   "schemaOrgVueMeta": {
     "size": 978,
-    "gz": 493,
-    "br": 407
+    "gz": 491,
+    "br": 398
   },
   "clientSelfContained": {
-    "size": 14518,
-    "gz": 5850,
-    "br": 5267
+    "size": 14793,
+    "gz": 6123,
+    "br": 5587
   },
   "serverSelfContained": {
-    "size": 13367,
-    "gz": 5358,
-    "br": 4817
+    "size": 14754,
+    "gz": 5939,
+    "br": 5412
+  },
+  "vueStreamingClient": {
+    "size": 1396,
+    "gz": 747,
+    "br": 672
+  },
+  "streamingBootstrap": {
+    "size": 13528,
+    "gz": 5597,
+    "br": 5138
+  },
+  "vueClientLazy": {
+    "size": 1914,
+    "gz": 983,
+    "br": 874
+  },
+  "vueClientLazyRuntime": {
+    "size": 17902,
+    "gz": 7276,
+    "br": 6656
   }
 }

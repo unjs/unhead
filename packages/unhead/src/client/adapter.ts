@@ -1,6 +1,5 @@
 import type { HookableCore } from 'hookable'
-import type { ClientHeadHooks, HeadEntryOptions, HeadRenderer, ResolvableHead, Unhead } from '../types'
-import { registerPlugin } from '../unhead'
+import type { ClientHeadHooks, HeadEntryOptions, ResolvableHead, Unhead } from '../types'
 
 export interface ClientUnhead<T = ResolvableHead> extends Unhead<T, boolean> {
   hooks: HookableCore<ClientHeadHooks>
@@ -8,16 +7,16 @@ export interface ClientUnhead<T = ResolvableHead> extends Unhead<T, boolean> {
   invalidate: () => void
 }
 
-export function createClientHeadAdapter<T>(core: Unhead<T, boolean>, hooks: HookableCore<ClientHeadHooks>, render: HeadRenderer<boolean>): ClientUnhead<T> {
+export function createClientHeadAdapter<T>(core: Unhead<T, boolean>, hooks: HookableCore<ClientHeadHooks>): ClientUnhead<T> {
   const corePush = core.push
   const head = core as ClientUnhead<T>
   head.ssr = false
   head.hooks = hooks
   head.dirty = !!head.dirty
-  head.use = p => registerPlugin(head, p)
-  head.render = () => render(head)
+  // Every change marks the head dirty first.
   // Render here because an async hook listener could break batching.
   function notify() {
+    head.dirty = true
     hooks.callHook('entries:updated', head)
     if (!head._b)
       head.render()
@@ -25,7 +24,6 @@ export function createClientHeadAdapter<T>(core: Unhead<T, boolean>, hooks: Hook
   head.invalidate = () => {
     for (const entry of head.entries.values())
       delete entry._tags
-    head.dirty = true
     notify()
   }
   head.push = (input: T, entryOptions?: HeadEntryOptions) => {
@@ -36,13 +34,11 @@ export function createClientHeadAdapter<T>(core: Unhead<T, boolean>, hooks: Hook
     const entry = core.entries.get(active._i)
     if (entry)
       entry._o = input
-    head.dirty = true
     notify()
     return {
       _i: active._i,
       patch(input: T) {
         active.patch(input)
-        head.dirty = true
         notify()
       },
       dispose() {
