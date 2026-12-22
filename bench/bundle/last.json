@@ -1,92 +1,92 @@
 {
   "client": {
     "size": 13986,
-    "gz": 5768,
-    "br": 5249
+    "gz": 5763,
+    "br": 5277
   },
   "clientFull": {
     "size": 26900,
-    "gz": 10646,
-    "br": 9635
+    "gz": 10596,
+    "br": 9677
   },
   "server": {
     "size": 13983,
-    "gz": 5618,
-    "br": 5115
+    "gz": 5629,
+    "br": 5143
   },
   "vueClient": {
     "size": 15050,
-    "gz": 6261,
-    "br": 5709
+    "gz": 6267,
+    "br": 5712
   },
   "vueClientFull": {
     "size": 30068,
-    "gz": 11836,
-    "br": 10754
+    "gz": 11788,
+    "br": 10773
   },
   "vueServer": {
     "size": 15073,
-    "gz": 6099,
-    "br": 5557
+    "gz": 6113,
+    "br": 5569
   },
   "reactClient": {
     "size": 15178,
     "gz": 6254,
-    "br": 5689
+    "br": 5699
   },
   "reactClientFull": {
     "size": 30145,
-    "gz": 11751,
-    "br": 10664
+    "gz": 11711,
+    "br": 10687
   },
   "reactServer": {
     "size": 14673,
-    "gz": 5898,
-    "br": 5350
+    "gz": 5894,
+    "br": 5366
   },
   "schemaOrg": {
     "size": 39412,
-    "gz": 13581,
-    "br": 12214
+    "gz": 13521,
+    "br": 12231
   },
   "schemaOrgImports": {
     "size": 98,
-    "gz": 110,
-    "br": 90
+    "gz": 111,
+    "br": 81
   },
   "schemaOrgVueMeta": {
     "size": 978,
-    "gz": 493,
-    "br": 407
+    "gz": 491,
+    "br": 398
   },
   "clientSelfContained": {
     "size": 14793,
-    "gz": 6107,
-    "br": 5574
+    "gz": 6123,
+    "br": 5587
   },
   "serverSelfContained": {
     "size": 14754,
-    "gz": 5921,
-    "br": 5389
+    "gz": 5939,
+    "br": 5412
   },
   "vueStreamingClient": {
     "size": 1396,
-    "gz": 746,
-    "br": 669
+    "gz": 747,
+    "br": 672
   },
   "streamingBootstrap": {
     "size": 13528,
     "gz": 5597,
-    "br": 5135
+    "br": 5138
   },
   "vueClientLazy": {
     "size": 1914,
-    "gz": 986,
-    "br": 882
+    "gz": 983,
+    "br": 874
   },
   "vueClientLazyRuntime": {
     "size": 17902,
-    "gz": 7296,
-    "br": 6653
+    "gz": 7276,
+    "br": 6656
   }
 }
