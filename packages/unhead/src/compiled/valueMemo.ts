@@ -81,7 +81,8 @@ export function buildValueMemo(head: CompiledTagsHead, omitLineBreaks: boolean |
       buckets[key] = bucket.split(TOKEN_MARKED_RE).map((piece, i) => i % 4 ? +piece : piece)
     }
   }
-  const state: Memo['s'] = { _title: head._title }
+  // a compiled title is never a `useHeadSafe()` title
+  const state: Memo['s'] = { _title: head._title, _titleSafe: undefined }
   if (head._titleTemplate === undefined)
     head._titleTemplate = previousTemplate
   else

@@ -2,7 +2,7 @@ import type { HookableCore } from 'hookable'
 import type { CreateServerHeadOptions, HeadEntryOptions, HeadPluginInput, HeadTag, RenderSSRHeadOptions, ResolvableHead, ServerHeadHooks, SSRHeadPayload, Unhead } from '../types'
 import type { CompiledEntry, CompiledRenderer, CompiledTagsHead, RuntimeTag } from './core'
 import type { CompiledTag, CompiledTags } from './types'
-import { serverPropResolver } from '../server/createHead'
+import { createContentKey, serverPropResolver } from '../server/createHead'
 import { createServerRenderer as createV3Renderer } from '../server/renderSSRHead'
 import { capoTagWeight } from '../server/sort'
 import { propsToString, rootPropsToString } from '../server/util/propsToString'
@@ -195,7 +195,8 @@ function revive(compiledTag: CompiledTag, p: number, resolve?: (value: string, k
 // with dynamic values. The fast tiers share them across renders and heads, with their HTML
 // cached on them. v3 hands its tags to hooks and to `resolveTags` readers, so each
 // head gets its own, in the shape v3 normalize gives: no `_d` and a hash `_h`
-// without an identity, and the key as `_h` of a tag that may repeat.
+// without an identity, the key as `_h` of a tag that may repeat, and neither one on a tag
+// whose identity is its content, which v3 keys on each resolve.
 function compiledTagsAt(entry: CompiledEntry, v3?: boolean): RuntimeTag[] | undefined {
   const compiledTags = entry._compiled!
   let list = compiledTagCache.get(compiledTags)
@@ -209,6 +210,9 @@ function compiledTagsAt(entry: CompiledEntry, v3?: boolean): RuntimeTag[] | unde
       const tag = revive(compiledTag, (entry._i << 10) + i)
       if (!v3) {
         tag._c = 1
+      }
+      else if (tag._d.startsWith(`${tag.tag}:content:`)) {
+        tag._d = undefined
       }
       else if (!(compiledTag[5]! & FLAG_IDENTITY)) {
         tag._h = tag._d
@@ -269,8 +273,8 @@ function looseTags(entry: CompiledEntry, head: CompiledHead): RuntimeTag[] {
     const tag = tags[i]!
     tag._w = capoTagWeight(tag)
     tag._p = (entry._i << 10) + i
-    tag._d = dedupeKey(tag)
-    if (!tag._d)
+    tag._d = dedupeKey(tag, true)
+    if (!tag._d && !tag.textContent && !tag.innerHTML)
       tag._h = hashTag(tag)
   }
   entry._tags = tags
@@ -398,7 +402,8 @@ const renderer: CompiledRenderer = {
   },
   r(tags, head) {
     const ctx = { tagMap: new Map(), tags: tags as HeadTag[] }
-    const hasFlatMeta = dedupeTags(ctx)
+    // a loose tag has no `_d` when its identity is its content, and a compiled tag holds that identity as text
+    const hasFlatMeta = dedupeTags(ctx, dedupeKey)
     resolveTitleTemplate(ctx, head)
     valuesToTags(ctx, hasFlatMeta)
     // The v3 hook order: `tags:beforeResolve`, `tags:resolve`, then `tags:afterResolve`. The two
@@ -594,6 +599,7 @@ export function createHead<T = ResolvableHead>(options: CompiledServerHeadOption
   head.plugins = new Map()
   head.resolvedOptions = {
     _tagWeight: tagWeight,
+    _contentKey: createContentKey,
     // @ts-expect-error untyped
     document: false,
     experimentalStreamKey: options.experimentalStreamKey,

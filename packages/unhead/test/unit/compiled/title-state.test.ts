@@ -3,7 +3,7 @@ import { compileTags, createHead, dynamicValue, renderSSRHead } from '../../../s
 import { resolveDynamicValues } from '../../../src/compiled/tags'
 import { TemplateParamsPlugin } from '../../../src/plugins'
 import { createHead as createV3Head, renderSSRHead as renderV3 } from '../../../src/server'
-import { headState } from './util'
+import { headState, toCompiledTags } from './util'
 
 // the input v3 gets when the author writes each value in place
 function applyValues(value: unknown, values: unknown[]): unknown {
@@ -68,5 +68,47 @@ describe('a title value read through %pageTitle', () => {
       meta: [{ name: 'description', content: 'Read %pageTitle' }, { property: 'og:title', content: '%pageTitle' }],
     }
     compare(template, [['Order #123'], ['Order "4" <5>'], [42], [' pad']], true)
+  })
+})
+
+describe('content identity and safe titles after loose entries', () => {
+  const reads = { link: [{ rel: 'canonical', href: '/%s/host' }], meta: [{ name: 'description', content: 'Read %s' }] }
+
+  function pair() {
+    const options = { disableDefaults: true, plugins: [TemplateParamsPlugin] }
+    return [[createV3Head(options), renderV3, (input: any) => input], [createHead(options), renderSSRHead, toCompiledTags]] as const
+  }
+
+  it('keeps a safe title out of URLs and forgets it once the title is compiled', () => {
+    // the second run of each pair reads the memo that the first one built
+    const heads = [...pair(), ...pair()]
+    const compiledReads = toCompiledTags(reads)
+    const compiledTitle = toCompiledTags({ title: 'Home' })
+    const [v3, , compiled, memo] = [heads[0]!, heads[2]!, heads[1]!, heads[3]!].map(([head, render], index) => {
+      const isCompiled = index > 1
+      head.push(isCompiled ? compiledReads : reads)
+      const safe = head.push({ title: 'evil.test' }, { _safe: true } as any)
+      const first = { html: render(head as any), state: headState(head) }
+      safe.dispose()
+      head.push(isCompiled ? compiledTitle : { title: 'Home' })
+      return [first, { html: render(head as any), state: headState(head) }]
+    })
+    expect(v3![0]!.html.headTags).toContain('href="/%s/host"')
+    expect(v3![1]!.html.headTags).toContain('href="/Home/host"')
+    expect(compiled).toEqual(v3)
+    expect(memo).toEqual(v3)
+  })
+
+  it('removes a repeated keyless script in every tier', () => {
+    const script = { script: [{ innerHTML: 'window.a = 1' }], style: [{ innerHTML: 'a{color:red}' }] }
+    const [v3, compiled] = pair().map(([head, render, compile]) => {
+      head.push(compile(script))
+      head.push(script)
+      const fast = render(head as any)
+      ;(head.hooks as any).hook('tags:resolve', () => {})
+      return [fast, render(head as any)]
+    })
+    expect(v3![0]!.headTags.match(/<script/g)).toHaveLength(1)
+    expect(compiled).toEqual(v3)
   })
 })
