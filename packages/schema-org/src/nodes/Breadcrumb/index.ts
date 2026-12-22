@@ -1,10 +1,10 @@
 import type { ItemList } from '../ItemList'
-import { defineSchemaOrgResolver, resolveRelation } from '../../core'
+import { defineSchemaOrgResolver } from '../../core'
 import {
   idReference,
   setIfEmpty,
 } from '../../utils'
-import { listItemResolver } from '../ListItem'
+import { resolveListItems } from '../ListItem/resolveListItems'
 import { PrimaryWebPageId } from '../WebPage'
 
 /**
@@ -28,16 +28,8 @@ export const breadcrumbResolver = defineSchemaOrgResolver<BreadcrumbList>({
   },
   idPrefix: ['url', PrimaryBreadcrumbId],
   resolve(breadcrumb, ctx) {
-    if (breadcrumb.itemListElement) {
-      let index = 1
-
-      breadcrumb.itemListElement = resolveRelation(breadcrumb.itemListElement, ctx, listItemResolver, {
-        array: true,
-        afterResolve(node) {
-          setIfEmpty(node, 'position', index++)
-        },
-      })
-    }
+    if (breadcrumb.itemListElement)
+      breadcrumb.itemListElement = resolveListItems(breadcrumb.itemListElement, ctx)
     return breadcrumb
   },
   resolveRootNode(node, { find }) {
