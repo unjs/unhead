@@ -4,6 +4,22 @@ import { useHead } from '../../../src'
 import { basicSchema, createServerHeadWithContext, useDelayedSerializedDom, useDom, useDOMHead } from '../../util'
 
 describe('dom', () => {
+  it('preserves unchanged numeric and boolean attributes on rerender', () => {
+    const head = useDOMHead()
+    const document = head.resolvedOptions.document!
+    head.push({
+      meta: [{ name: 'count', content: 0 }],
+      script: [{ src: '/app.js', defer: true }],
+    })
+    const observer = new document.defaultView!.MutationObserver(() => {})
+    observer.observe(document.head, { attributes: true, subtree: true })
+
+    head.push({ title: 'Next page' })
+
+    expect(observer.takeRecords().map(record => record.attributeName)).toEqual([])
+    observer.disconnect()
+  })
+
   it('renders numeric zero meta content', () => {
     const head = useDOMHead()
 
@@ -117,6 +133,20 @@ describe('dom', () => {
     expect(document.querySelector('meta[name="description"]')).toBe(el)
     expect(el.getAttribute('content')).toBe('updated')
     expect(reads).toBe(0)
+  })
+
+  it('adopts an unclaimed SSR style by its current content on a later render', () => {
+    const document = useDom({ headTags: '<style>.before{}</style>' }).window.document
+    const style = document.head.querySelector('style')!
+    const head = useDOMHead({ document })
+    head.push({ meta: [{ name: 'description', content: 'First render' }] })
+
+    style.textContent = '.after{}'
+    head.push({ style: [{ textContent: '.after{}' }] })
+
+    const styles = document.head.querySelectorAll('style')
+    expect(styles).toHaveLength(1)
+    expect(styles[0]).toBe(style)
   })
 
   it('reuses keyed and identified SSR styles without reading their innerHTML', () => {

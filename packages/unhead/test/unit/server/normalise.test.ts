@@ -46,6 +46,26 @@ describe('normalise', () => {
     `)
   })
 
+  it('omits null class and style attributes', () => {
+    const head = createServerHeadWithContext()
+
+    head.push({
+      htmlAttrs: {
+        class: null,
+        lang: 'en',
+        style: null,
+      },
+      bodyAttrs: {
+        class: null,
+        style: null,
+      },
+    })
+
+    const { bodyAttrs, htmlAttrs } = renderSSRHead(head)
+    expect(htmlAttrs).toMatchInlineSnapshot(`" lang=\"en\""`)
+    expect(bodyAttrs).toMatchInlineSnapshot(`""`)
+  })
+
   it('leaves string values untouched in meta content attribute', async () => {
     const head = createServerHeadWithContext()
 

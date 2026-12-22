@@ -3,6 +3,7 @@ import type { InternalFrameworkContext, VitePluginOptions } from './types'
 import { unheadDevtools } from '../devtools/vite'
 import { CompileTransform, resolveCompileOptions } from './CompileTransform'
 import { CreateHeadTransform, createHeadTransformContext } from './CreateHeadTransform'
+import { LazyHeadPreload } from './LazyHeadPreload'
 import { MinifyTransform, resolveMinifyTransformOptions } from './MinifyTransform'
 import { ServerOnlyCrawlerTags, ServerOnlyCrawlerTagsRuntime } from './ServerOnlyCrawlerTags'
 import { SSRStaticReplace } from './SSRStaticReplace'
@@ -25,6 +26,8 @@ export function Unhead(options: VitePluginOptions = {}, internal: InternalFramew
   const ctx = createHeadTransformContext()
   const framework = internal.framework ?? options._framework
 
+  if (options.lazyHeadPreload !== false)
+    plugins.push(LazyHeadPreload(framework))
   if (options.treeshake !== false) {
     const treeshakeOpts = typeof options.treeshake === 'object' ? options.treeshake : {}
     plugins.push(TreeshakeServerComposables.vite({ filter: options.filter, sourcemap: options.sourcemap, ...treeshakeOpts }))

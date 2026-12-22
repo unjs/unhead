@@ -1,7 +1,7 @@
 {
   "name": "unhead",
   "type": "module",
-  "version": "3.4.3",
+  "version": "3.5.5",
   "description": "Full-stack <head> manager built for any framework.",
   "author": {
     "name": "Harlan Wilton",
@@ -94,6 +94,10 @@
       "types": "./dist/stream/iife.d.ts",
       "default": "./dist/stream/iife.mjs"
     },
+    "./lazy": {
+      "types": "./dist/lazy.d.ts",
+      "default": "./dist/lazy.mjs"
+    },
     "./compiled/server": {
       "types": "./dist/compiled/server.d.ts",
       "default": "./dist/compiled/server.mjs"
@@ -156,6 +160,9 @@
       "stream/iife": [
         "dist/stream/iife.d.ts"
       ],
+      "lazy": [
+        "dist/lazy.d.ts"
+      ],
       "compiled/server": [
         "dist/compiled/server.d.ts"
       ],
@@ -166,6 +173,7 @@
   },
   "files": [
     "*.d.ts",
+    "THIRD-PARTY-NOTICES",
     "dist"
   ],
   "scripts": {
@@ -184,7 +192,6 @@
   },
   "dependencies": {
     "hookable": "catalog:",
-    "parse5": "catalog:",
     "unplugin": "catalog:"
   },
   "devDependencies": {

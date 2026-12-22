@@ -17,6 +17,10 @@
   dynamicValue: function
   getRenderTier: function
   renderSSRHead: function
+./lazy:
+  createDeferredHead: function
+  createHead: function
+  deferredHeadLifecycle: function
 ./legacy:
   activeHead: object
   createHead: function
@@ -70,6 +74,7 @@
   transformHtmlTemplate: function
   transformHtmlTemplateRaw: function
 ./stream/client:
+  attachStreamHead: function
   createStreamableHead: function
   DEFAULT_STREAM_KEY: string
 ./stream/iife:
