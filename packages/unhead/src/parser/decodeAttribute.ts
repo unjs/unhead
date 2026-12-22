@@ -1,0 +1,61 @@
+import namedReferences from './namedReferences.json'
+
+const REFERENCE = /&(?:#(?:x[a-f\d]+|\d+);?|[a-z\d]+;?)/gi
+const AMBIGUOUS_ATTRIBUTE_END = /[a-z\d=]/i
+const LEGACY_CODE_POINTS = /* @__PURE__ */ [
+  0x20AC,
+  0x81,
+  0x201A,
+  0x192,
+  0x201E,
+  0x2026,
+  0x2020,
+  0x2021,
+  0x2C6,
+  0x2030,
+  0x160,
+  0x2039,
+  0x152,
+  0x8D,
+  0x17D,
+  0x8F,
+  0x90,
+  0x2018,
+  0x2019,
+  0x201C,
+  0x201D,
+  0x2022,
+  0x2013,
+  0x2014,
+  0x2DC,
+  0x2122,
+  0x161,
+  0x203A,
+  0x153,
+  0x9D,
+  0x17E,
+  0x178,
+]
+
+export function decodeAttribute(value: string): string {
+  if (!value.includes('&'))
+    return value
+  return value.replace(REFERENCE, (reference, offset: number) => {
+    if (reference[1] === '#') {
+      const hex = reference[2].toLowerCase() === 'x'
+      let point = Number.parseInt(reference.slice(hex ? 3 : 2), hex ? 16 : 10)
+      if (point === 0 || point > 0x10FFFF || (point >= 0xD800 && point <= 0xDFFF))
+        return '\uFFFD'
+      if (point >= 0x80 && point <= 0x9F)
+        point = LEGACY_CODE_POINTS[point - 0x80]
+      return String.fromCodePoint(point)
+    }
+
+    const name = reference.slice(1) as keyof typeof namedReferences
+    if (!Object.hasOwn(namedReferences, name)
+      || (!reference.endsWith(';') && AMBIGUOUS_ATTRIBUTE_END.test(value[offset + reference.length] ?? ''))) {
+      return reference
+    }
+    return namedReferences[name]
+  })
+}

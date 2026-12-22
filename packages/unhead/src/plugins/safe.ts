@@ -1,6 +1,8 @@
-import type { HeadSafe } from '../types/safeSchema'
+import type { ResolvableHead } from '../types/schema'
 import type { HeadTag } from '../types/tags'
-import { hasContent } from '../utils/const'
+import { hasContent, HasElementTags, ValidHeadTags } from '../utils/const'
+import { hasOwn } from '../utils/hasOwn'
+import { normalizeEntryToTags } from '../utils/normalize'
 import { isUnsafeKey } from '../utils/unsafeKey'
 import { defineHeadPlugin } from './defineHeadPlugin'
 
@@ -8,9 +10,8 @@ const WhitelistAttributes = {
   htmlAttrs: /* @__PURE__ */ new Set(['class', 'style', 'lang', 'dir']),
   bodyAttrs: /* @__PURE__ */ new Set(['class', 'style']),
   meta: /* @__PURE__ */ new Set(['name', 'property', 'charset', 'content', 'media']),
-  noscript: /* @__PURE__ */ new Set([] as string[]),
   style: /* @__PURE__ */ new Set(['media', 'nonce', 'title', 'blocking']),
-  script: /* @__PURE__ */ new Set(['type', 'textContent', 'nonce', 'blocking']),
+  script: /* @__PURE__ */ new Set(['type', 'nonce', 'blocking']),
   link: /* @__PURE__ */ new Set(['color', 'crossorigin', 'fetchpriority', 'href', 'hreflang', 'imagesrcset', 'imagesizes', 'integrity', 'media', 'referrerpolicy', 'rel', 'sizes', 'type']),
 } as const
 
@@ -21,7 +22,7 @@ const AsciiWhitespace = /[\t\n\f\r ]+/
 
 const HtmlEntityHex = /&#x([0-9a-f]+);?/gi
 const HtmlEntityDec = /&#(\d+);?/g
-const HtmlEntityNamed = /&(tab|newline|colon|semi|lpar|rpar|sol|bsol|comma|period|excl|num|dollar|percnt|amp|apos|ast|plus|lt|gt|equals|quest|at|lsqb|rsqb|lcub|rcub|vert|hat|grave|tilde|nbsp);?/gi
+const HtmlEntityNamed = /&([a-z]+);?/gi
 // eslint-disable-next-line no-control-regex
 const ControlChars = /[\x00-\x20]+/g
 
@@ -68,9 +69,14 @@ function safeFromCodePoint(codePoint: number): string {
 }
 
 function decodeHtmlEntities(str: string): string {
+  if (!str.includes('&'))
+    return str
   return str.replace(HtmlEntityHex, (_, hex) => safeFromCodePoint(Number.parseInt(hex, 16)))
     .replace(HtmlEntityDec, (_, dec) => safeFromCodePoint(Number(dec)))
-    .replace(HtmlEntityNamed, (_, name) => NamedEntityMap[name.toLowerCase()] || '')
+    .replace(HtmlEntityNamed, (m, name) => {
+      const lower = name.toLowerCase()
+      return hasOwn(NamedEntityMap, lower) ? NamedEntityMap[lower] : m
+    })
 }
 
 // Strip ASCII control chars (0x00-0x1F), whitespace, and percent-decode, then check for dangerous schemes
@@ -127,7 +133,16 @@ function hasBlockedRel(rel: string): boolean {
   return !tokens.some(Boolean) || tokens.some(token => BlockedLinkRels.has(token.toLowerCase()))
 }
 
-function makeTagSafe(tag: HeadTag): HeadSafe | false {
+function pickAllowed(prev: Record<string, any>, allowed: Set<string>, check: (v: unknown) => unknown = Boolean) {
+  const next: Record<string, any> = {}
+  allowed.forEach((key) => {
+    if (check(prev[key]))
+      next[key] = prev[key]
+  })
+  return next
+}
+
+function makeTagSafe(tag: HeadTag): HeadTag | false {
   let next: Record<string, any> = {}
   const { tag: type, props: prev } = tag
 
@@ -135,38 +150,27 @@ function makeTagSafe(tag: HeadTag): HeadSafe | false {
     // title: textContent is escaped in rendering (tagToString), no props needed
     case 'title':
       break
-    // virtual tags, not rendered to HTML — but sanitize to prevent injection if rendered
+    // virtual tag, not rendered to HTML
     case 'titleTemplate':
-    case 'templateParams':
       next = prev
       break
+    // Template parameters fill app scripts and directives, so untrusted input cannot set them.
+    case 'templateParams':
+      return false
     case 'htmlAttrs':
     case 'bodyAttrs':
-      WhitelistAttributes[type].forEach((attr) => {
-        if (prev[attr]) {
-          next[attr] = prev[attr]
-        }
-      })
+      next = pickAllowed(prev, WhitelistAttributes[type])
       // don't allow id on html/body (DOM clobbering)
       delete tag.innerHTML
       delete tag.textContent
       tag.props = { ...acceptDataAttrs(prev, false), ...next }
       return !Object.keys(tag.props).length ? false : tag
     case 'style':
-      next = acceptDataAttrs(prev)
-      WhitelistAttributes.style.forEach((key) => {
-        if (prev[key]) {
-          next[key] = prev[key]
-        }
-      })
+      next = pickAllowed(prev, WhitelistAttributes.style)
       break
     // meta is safe, except for http-equiv
     case 'meta':
-      WhitelistAttributes.meta.forEach((key) => {
-        if (hasContent(prev[key])) {
-          next[key] = prev[key]
-        }
-      })
+      next = pickAllowed(prev, WhitelistAttributes.meta, hasContent)
       break
     // link tags we block preloading, prerendering, prefetching, dns-prefetch, preconnect, manifest, etc
     case 'link':
@@ -198,13 +202,6 @@ function makeTagSafe(tag: HeadTag): HeadSafe | false {
         return false
       }
       break
-    case 'noscript':
-      WhitelistAttributes.noscript.forEach((key) => {
-        if (prev[key]) {
-          next[key] = prev[key]
-        }
-      })
-      break
     // we only allow JSON in scripts
     case 'script':
       if (!tag.textContent || typeof prev.type !== 'string' || !prev.type.endsWith('json')) {
@@ -218,11 +215,7 @@ function makeTagSafe(tag: HeadTag): HeadSafe | false {
       catch {
         return false
       }
-      WhitelistAttributes.script.forEach((s) => {
-        if (s !== 'textContent' && prev[s]) {
-          next[s] = prev[s]
-        }
-      })
+      next = pickAllowed(prev, WhitelistAttributes.script)
       break
   }
 
@@ -242,15 +235,53 @@ function makeTagSafe(tag: HeadTag): HeadSafe | false {
   return tag
 }
 
+function sanitizeStreamedInput(input: ResolvableHead): Record<string, unknown> | undefined {
+  let safe: Record<string, any> | undefined
+  for (const tag of normalizeEntryToTags(input, [])) {
+    const name = tag.tag
+    if (!ValidHeadTags.has(name) && name !== 'titleTemplate' && name !== 'templateParams')
+      continue
+    if (!makeTagSafe(tag))
+      continue
+
+    safe ||= {}
+    if (name === 'title' || name === 'titleTemplate') {
+      safe[name] = tag.textContent
+    }
+    else if (HasElementTags.has(name)) {
+      (safe[name] ||= []).push({
+        ...tag.props,
+        key: tag.key,
+        tagPosition: tag.tagPosition,
+        tagPriority: tag.tagPriority,
+        tagDuplicateStrategy: tag.tagDuplicateStrategy,
+        textContent: tag.textContent,
+        // The minimal streaming client has no safety hook to recheck a substituted URL.
+        processTemplateParams: name === 'link' ? false : tag.processTemplateParams,
+      })
+    }
+    else {
+      const props: Record<string, unknown> = { ...tag.props }
+      if (props.class instanceof Set)
+        props.class = [...props.class]
+      if (props.style instanceof Map)
+        props.style = Object.fromEntries(props.style)
+      safe[name] = props
+    }
+  }
+  return safe
+}
+
 export const SafeInputPlugin = /* @__PURE__ */ defineHeadPlugin({
   key: 'safe',
+  _filterStreamInput: sanitizeStreamedInput,
   hooks: {
     'entries:normalize': (ctx) => {
       if (ctx.entry.options?._safe) {
         ctx.tags = ctx.tags.reduce((acc: HeadTag[], tag: HeadTag) => {
           const safeTag = makeTagSafe(tag)
           if (safeTag)
-            acc.push(safeTag as HeadTag)
+            acc.push(safeTag)
           return acc
         }, [])
       }
@@ -267,7 +298,7 @@ export const SafeInputPlugin = /* @__PURE__ */ defineHeadPlugin({
         }
         const safeTag = makeTagSafe(tag)
         if (safeTag)
-          acc.push(safeTag as HeadTag)
+          acc.push(safeTag)
         return acc
       }, [])
     },

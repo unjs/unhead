@@ -1,7 +1,7 @@
 {
   "name": "@unhead/vue",
   "type": "module",
-  "version": "3.4.3",
+  "version": "3.5.5",
   "description": "Full-stack <head> manager built for Vue.",
   "author": "Harlan Wilton <harlan@harlanzw.com>",
   "license": "MIT",
@@ -80,6 +80,10 @@
     "./legacy": {
       "types": "./dist/legacy.d.ts",
       "default": "./dist/legacy.mjs"
+    },
+    "./lazy": {
+      "types": "./dist/lazy.d.ts",
+      "default": "./dist/lazy.mjs"
     }
   },
   "main": "dist/index.mjs",
@@ -128,6 +132,9 @@
       ],
       "legacy": [
         "dist/legacy"
+      ],
+      "lazy": [
+        "dist/lazy"
       ]
     }
   },
@@ -145,7 +152,7 @@
   "peerDependencies": {
     "@unhead/bundler": "workspace:^",
     "unplugin": "catalog:",
-    "vite": ">=6.4.2",
+    "vite": ">=6.4.6",
     "vue": ">=3.5.18",
     "webpack": ">=5.0.0"
   },
@@ -175,9 +182,11 @@
     "@unhead/bundler": "workspace:*",
     "@vue/compiler-sfc-vapor": "catalog:",
     "@vue/server-renderer": "catalog:",
+    "hookable": "catalog:",
     "unplugin": "catalog:",
     "vite": "catalog:",
     "vue": "catalog:",
+    "vue-router": "catalog:",
     "vue-vapor": "catalog:"
   }
 }
