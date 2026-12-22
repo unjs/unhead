@@ -1,17 +1,28 @@
-import type { Component, JSX } from 'solid-js'
-import { createComponent, createEffect, createSignal, onMount, Show } from 'solid-js'
-import { Dynamic } from 'solid-js/web'
+import type { JSX } from '@solidjs/web'
+import type { Component } from 'solid-js'
+import type { UseHeadInput } from 'unhead/types'
+import { dynamic } from '@solidjs/web'
+import { createComponent, createEffect, createSignal, getOwner, onSettled, runWithOwner, Show, untrack } from 'solid-js'
 import { useHead } from '../../src'
 
 // Components without JSX, so one source runs with the server and the client builds of Solid.
-// `Dynamic` renders an element that hydration claims through its `data-hk` key.
-function el(id: string, children: () => unknown) {
-  return createComponent(Dynamic, {
-    component: 'div',
+// `Div` renders an element that hydration claims through its `_hk` key.
+const Div = dynamic(() => 'div', { static: true })
+
+function el(id: string, children: () => JSX.Element) {
+  return createComponent(Div, {
     id,
     get children() {
       return children()
     },
+  })
+}
+
+// Solid forbids `onCleanup` inside `onSettled`, so the entry belongs to the component owner.
+function useHeadWhenSettled(input: UseHeadInput) {
+  const owner = getOwner()
+  onSettled(() => {
+    runWithOwner(owner, () => useHead(input))
   })
 }
 
@@ -44,9 +55,7 @@ export function createFixture() {
 
   const NextPage: Component = () => {
     useHead({ title: 'Next page' })
-    onMount(() => {
-      useHead({ meta: [{ name: 'next-mounted', content: 'yes' }] })
-    })
+    useHeadWhenSettled({ meta: [{ name: 'next-mounted', content: 'yes' }] })
     return el('next', () => 'next')
   }
 
@@ -61,10 +70,8 @@ export function createFixture() {
       return el('home', () => 'home')
     },
     Signal: () => {
-      const entry = useHead({ title: title() })
-      createEffect(() => {
-        entry.patch({ title: title() })
-      })
+      const entry = useHead({ title: untrack(title) })
+      createEffect(title, value => entry.patch({ title: value }))
       return el('signal', () => title())
     },
     Getter: () => {
@@ -76,13 +83,13 @@ export function createFixture() {
       return el('parent', () => when(showChild, 'gone', Child))
     },
     MountPush: () => {
-      onMount(() => {
-        useHead({ meta: [{ name: 'mounted', content: 'yes' }] })
-      })
+      useHeadWhenSettled({ meta: [{ name: 'mounted', content: 'yes' }] })
       return el('mount-push', () => 'x')
     },
     ShowAfterMount: () => {
-      onMount(() => setMounted(true))
+      onSettled(() => {
+        setMounted(true)
+      })
       return el('show-after-mount', () => when(mounted, 'waiting', ClientChild))
     },
     Navigation: () => {
