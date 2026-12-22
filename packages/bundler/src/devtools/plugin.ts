@@ -1,4 +1,5 @@
 import type { HeadPluginInput } from 'unhead/types'
+import { dedupeKey } from 'unhead/utils'
 
 /**
  * Unhead plugin that propagates source location metadata from entry options to tags.
@@ -21,7 +22,7 @@ export function devtoolsPlugin(): HeadPluginInput {
               tag._source = source
           }
         },
-        'tags:resolve': function (ctx: any) {
+        'ssr:render': function (ctx: any) {
           if (!head.ssr)
             return
           // Serialize SSR entries into a payload for the client bridge
@@ -60,17 +61,18 @@ export function devtoolsPlugin(): HeadPluginInput {
               textContent: tag.textContent,
               position: tag.tagPosition,
               priority: tag._w,
-              dedupeKey: tag._d,
+              dedupeKey: tag._d || dedupeKey(tag),
               source: tag._source,
               mode: 'server',
             })
           }
-          ctx.tags.push({
+          // Add diagnostics after validation without changing the resolved application tags.
+          ctx.tags = [...ctx.tags, {
             tag: 'script',
             // Escape `<` so a serialized `</script>` cannot close the inline JSON block early
             innerHTML: JSON.stringify({ entries, tags }).replace(/</g, '\\u003C'),
             props: { id: 'unhead:devtools', type: 'application/json' },
-          })
+          }]
         },
       },
     }

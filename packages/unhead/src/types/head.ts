@@ -22,6 +22,8 @@ export interface HeadEntry<Input> {
    * @internal
    */
   _i: number
+  /** Sort order when it differs from the stable entry index. @internal */
+  _order?: number
   /**
    * Resolved tags
    *
@@ -29,9 +31,10 @@ export interface HeadEntry<Input> {
    */
   _tags?: HeadTag[]
   /**
-   * Precomputed normalized tags shared across head instances (SSR default init
-   * entry). Only used when no entry hooks, tag weight overrides or entry
-   * options could observe or alter normalization, see `resolveTags`.
+   * Precomputed normalized tags shared across head instances (SSR default and
+   * prepared init entries, prepared templates). Only used when no entry hooks,
+   * tag weight overrides or entry options could observe or alter
+   * normalization, see `resolveTags`.
    *
    * @internal
    */
@@ -45,10 +48,17 @@ export interface HeadEntry<Input> {
    * @internal
    */
   _o?: Input
+  /** @internal */
+  _streamed?: true
 }
 
 export interface HeadPluginOptions extends CreateHeadOptions {
   hooks?: Record<string, (...args: any[]) => any>
+  /**
+   * Filter safe entries before they are streamed.
+   * @internal
+   */
+  _filterStreamInput?: (input: ResolvableHead) => Record<string, unknown> | undefined
 }
 
 export type HeadPluginInput = HeadPluginOptions & { key: string } | (((head: Unhead) => HeadPluginOptions & { key: string }) & { key?: string })
@@ -80,8 +90,8 @@ export type PropResolver = ((key?: string, value?: any, tag?: HeadTag) => any) &
   /**
    * Marks the resolver as the identity function for plain non-reactive JSON
    * values (strings/numbers/booleans/plain objects/arrays). When every
-   * configured resolver is static, the SSR default init entry can use the
-   * precomputed fast path (see `server/createHead.ts`).
+   * configured resolver is static, SSR init entries can use the precomputed
+   * fast path (see `server/createHead.ts`).
    *
    * @internal
    */
@@ -111,6 +121,17 @@ export interface CreateHeadOptions {
    * @internal
    */
   _tagWeight?: (tag: HeadTag) => number
+  /**
+   * Returns the shared precomputed tags of an entry while they are valid, so the
+   * resolve skips normalizing it. Only the server head sets it.
+   * @internal
+   */
+  _precomputed?: (entry: HeadEntry<any>, tagWeight: (tag: HeadTag) => number, hooks: Record<string, unknown[] | undefined>) => HeadTag[] | undefined
+  /**
+   * Server-only content key factory so client bundles tree-shake SSR content deduplication.
+   * @internal
+   */
+  _contentKey?: () => (tag: HeadTag) => string | undefined
 }
 
 export interface CreateServerHeadOptions extends CreateHeadOptions {
@@ -166,6 +187,20 @@ export interface CreateStreamableServerHeadOptions extends Omit<CreateServerHead
    * @default '__unhead__'
    */
   streamKey?: string
+  /**
+   * Request CSP nonce for the bootstrap and Unhead patch scripts.
+   * Apply the same nonce to application scripts and the response CSP header.
+   */
+  nonce?: string
+  /**
+   * Set when the driver writes streamed body tags before `</body>`.
+   *
+   * Use `renderStreamBodyTags()` or `renderStreamEnd()` to write them.
+   * `wrapStream()` enables this option automatically.
+   *
+   * @default false
+   */
+  writesBodyTags?: boolean
 }
 
 export interface CreateClientHeadOptions extends CreateHeadOptions {
@@ -202,6 +237,11 @@ export interface HeadEntryOptions extends TagPosition, TagPriority, ProcessesTem
    * @internal
    */
   _index?: number
+  /**
+   * Entry arrived through the server stream.
+   * @internal
+   */
+  _streamed?: true
   /**
    * Source location for devtools tracing.
    * @internal
@@ -254,6 +294,12 @@ export interface Unhead<Input = ResolvableHead, RenderResult = unknown> {
    * @internal
    */
   _h: number
+  /**
+   * Set after the first SSR resolve so repeated renders on the same head cache entry tags.
+   *
+   * @internal
+   */
+  _r?: true
   // client-specific (optional)
   /**
    * @internal
@@ -274,9 +320,17 @@ export interface Unhead<Input = ResolvableHead, RenderResult = unknown> {
    */
   _du?: boolean
   /**
+   * Batches client pushes into one render.
+   *
+   * @internal
+   */
+  _b?: boolean
+  /**
    * @internal
    */
   _scripts?: Record<string, any>
+  /** @internal */
+  _load?: () => Promise<void>
   /**
    * @internal
    */
@@ -289,14 +343,24 @@ export interface Unhead<Input = ResolvableHead, RenderResult = unknown> {
    * @internal
    */
   _title?: string
+  /** Safety provenance of the raw title, before title template resolution. @internal */
+  _titleSafe?: boolean
   /**
    * @internal
    */
   _titleTemplate?: string
   /**
+   * Per-response state for shell rendering and streamed body tags.
+   *
    * @internal
    */
-  _rootStreamedTags?: Record<string, HeadTag>
+  _stream?: {
+    shellRendered?: true
+    bodyTags?: [input: ResolvableHead, safe?: boolean][]
+    seen?: Set<string>
+    writesBodyTags?: boolean
+    nonce?: string
+  }
 }
 
 export interface DomState {

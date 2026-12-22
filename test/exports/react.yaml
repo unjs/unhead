@@ -16,6 +16,9 @@
   UnheadProvider: function
 ./helmet:
   Helmet: function
+./lazy:
+  createHead: function
+  UnheadProvider: function
 ./plugins:
   AliasSortingPlugin: object
   CanonicalPlugin: function
@@ -26,6 +29,7 @@
   MinifyPlugin: function
   PromisesPlugin: function
   SafeInputPlugin: object
+  ServerOnlyCrawlerTagsPlugin: object
   TemplateParamsPlugin: function
   ValidatePlugin: function
 ./server:
@@ -45,6 +49,8 @@
   prepareTemplate: function
   renderSSRHeadShell: function
   renderSSRHeadSuspenseChunk: function
+  renderStreamBodyTags: function
+  renderStreamEnd: function
   UnheadProvider: function
   wrapStream: function
 ./stream/vite:
@@ -58,6 +64,8 @@
   HasElementTags: object
   hashTag: function
   hasOwn: function
+  isCrawlerMetaKey: function
+  isCrawlerTag: function
   isMetaArrayDupeKey: function
   MetaTagsArrayable: object
   normalizeEntryToTags: function

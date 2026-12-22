@@ -1,7 +1,54 @@
 ---
-title: Product Schema
-description: Use defineProduct() to add Product structured data for e-commerce pages with pricing, reviews, and availability.
+title: "Product Schema Markup: JSON-LD Examples and API"
+description: Add product schema markup with defineProduct(). See Product JSON-LD with offers and ratings, plus Google product snippet and variant fields.
+navigation:
+  title: Product
 ---
+
+[Product structured data](https://developers.google.com/search/docs/appearance/structured-data/product) describes a product with its price, availability, and ratings. Google can use it to show product snippets and merchant listings.
+
+## JSON-LD Example
+
+Unhead renders this JSON-LD for a product with an offer and a rating. It resolves the image to an `ImageObject` node and fills the offer currency from the `currency` option.
+
+```json
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@id": "https://example.com/blog/my-article#product",
+      "@type": "Product",
+      "name": "Ergonomic Desk Chair",
+      "aggregateRating": {
+        "@type": "AggregateRating",
+        "ratingValue": 88,
+        "bestRating": 100,
+        "ratingCount": 20
+      },
+      "image": {
+        "@id": "https://example.com/#/schema/image/1"
+      },
+      "offers": {
+        "@type": "Offer",
+        "availability": "https://schema.org/InStock",
+        "price": 50,
+        "priceCurrency": "AUD"
+      }
+    },
+    {
+      "@id": "https://example.com/#/schema/image/1",
+      "@type": "ImageObject",
+      "contentUrl": "https://example.com/product.png",
+      "inLanguage": "en-AU",
+      "url": "https://example.com/product.png"
+    }
+  ]
+}
+```
+
+::tip{icon="i-heroicons-wrench-screwdriver"}
+Use the [Schema.org Generator](/tools/schema-generator) to build your structured data visually.
+::
 
 ## Schema.org Product
 
@@ -13,6 +60,8 @@ description: Use defineProduct() to add Product structured data for e-commerce p
 
 - [Product - Schema.org](https://schema.org/Product)
 - [Product Schema Markup - Google Search Central](https://developers.google.com/search/docs/appearance/structured-data/product)
+- [Merchant Listing Markup - Google Search Central](https://developers.google.com/search/docs/appearance/structured-data/merchant-listing)
+- [Product Variant Markup - Google Search Central](https://developers.google.com/search/docs/appearance/structured-data/product-variants)
 - [Recipe: E-commerce](/docs/schema-org/guides/recipes/e-commerce)
 
 For a Google product snippet, `name` and at least one of `review`, `aggregateRating`, or `offers` are required. Google supports product rich results on pages focused on one product or variants of that product; see the [product snippet requirements](https://developers.google.com/search/docs/appearance/structured-data/product-snippet#structured-data-type-definitions).
@@ -33,7 +82,11 @@ The `Product` TypeScript interface requires `name` and `image` when you pass an 
 
 - **offers** `NodeRelations<Offer | number>`
 
-  Add [Offer](https://schema.org/Offer) properties.
+  Add [Offer](https://schema.org/Offer) properties. Unhead has no default `availability` or `priceValidUntil`. Google recommends both, so pass them when you know them.
+
+Google's merchant and product variant documentation also uses `audience`, `category`, `color`, GTIN variants, `hasAdultConsideration`, `hasCertification`, `inProductGroupWithID`, `isVariantOf`, `material`, `pattern`, `size`, and `subjectOf`. Unhead types their nested CategoryCode, Certification, PeopleAudience, ProductGroup, SizeSpecification, and 3DModel values.
+
+Offer price specifications cover active prices, struck-through prices, unit pricing, member prices, and loyalty points. The type prevents `priceType` and `validForMemberTier` from appearing together.
 
 ## Defaults
 
@@ -50,6 +103,9 @@ The `Product` TypeScript interface requires `name` and `image` when you pass an 
 See [Global Resolves](/docs/schema-org/guides/get-started/overview#how-does-schemaorg-get-page-data) for full context.
 
 - when `image` is a single string, it is resolved to a root ImageObject node with an absolute URL; arrays are left as the supplied image values
+
+- `audience`, `brand`, `hasCertification`, `isVariantOf`, and `subjectOf` resolve as typed nested nodes
+- untyped `brand` objects resolve as `Brand`; set `@type: Organization` for an organization brand
 
 ## Examples
 
@@ -69,7 +125,7 @@ defineProduct({
   name: 'Ergonomic Desk Chair',
   image: '/product.png',
   offers: [
-    { price: 50 },
+    { price: 50, availability: 'InStock' },
   ],
   aggregateRating: {
     ratingValue: 88,
@@ -113,9 +169,9 @@ export interface ProductSimple extends Thing {
    */
   offers?: NodeRelations<Offer | number>
   /**
-   *  A reference to an Organization piece, representing the brand associated with the Product.
+   * A Brand or Organization associated with the Product.
    */
-  brand?: NodeRelation<Organization>
+  brand?: NodeRelation<Brand | Organization>
   /**
    * A reference to an Organization piece which represents the seller/merchant.
    */
@@ -156,6 +212,22 @@ export interface ProductSimple extends Thing {
    * A reference to an Organization piece, representing the brand which produces the Product.
    */
   manufacturer?: NodeRelation<Organization>
+  audience?: NodeRelations<PeopleAudience>
+  category?: Arrayable<NodeRelation<CategoryCode> | string>
+  color?: Arrayable<string>
+  gtin8?: string
+  gtin12?: string
+  gtin13?: string
+  gtin14?: string
+  isbn?: string
+  hasAdultConsideration?: Arrayable<AdultConsideration>
+  hasCertification?: NodeRelations<Certification>
+  inProductGroupWithID?: string
+  isVariantOf?: NodeRelation<ProductGroup>
+  material?: Arrayable<string | Thing>
+  pattern?: Arrayable<string>
+  size?: NodeRelation<SizeSpecification | string>
+  subjectOf?: NodeRelation<ThreeDModel>
 }
 ```
 

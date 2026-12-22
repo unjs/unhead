@@ -12,6 +12,10 @@ description: Use defineWebPage() to add WebPage structured data. Connect page co
 ## Useful Links
 
 - [Schema.org WebPage](https://schema.org/WebPage)
+- [ProfilePage - Google Search Central](https://developers.google.com/search/docs/appearance/structured-data/profile-page)
+- [QAPage - Google Search Central](https://developers.google.com/search/docs/appearance/structured-data/qapage)
+- [Speakable - Google Search Central](https://developers.google.com/search/docs/appearance/structured-data/speakable)
+- [Paywalled content - Google Search Central](https://developers.google.com/search/docs/appearance/structured-data/paywalled-content)
 
 ## Recommended properties
 
@@ -30,7 +34,7 @@ description: Use defineWebPage() to add WebPage structured data. Connect page co
 - **isPartOf**: WebSite reference
 
 - **about**: Identity reference on the homepage when an identity is registered
-- **primaryImageOfPage**: Logo reference when an Organization logo is registered
+- **primaryImageOfPage**: Logo reference when an Organization logo is registered. Pass `false` to opt out.
 
 ## Sub-Types
 
@@ -46,6 +50,10 @@ description: Use defineWebPage() to add WebPage structured data. Connect page co
 - `RealEstateListing`
 - `SearchResultsPage`
 
+::note
+Google stopped showing FAQ rich results on May 7, 2026. `FAQPage` stays a valid Schema.org type. See the [FAQ recipe](/docs/schema-org/guides/recipes/faq) for details.
+::
+
 ## Relation Transforms
 
 [WebPage](/docs/schema-org/api/schema/webpage)
@@ -56,6 +64,10 @@ description: Use defineWebPage() to add WebPage structured data. Connect page co
 ## Resolves
 
 - `dateModified` or `datePublished` can be resolved from Date objects
+- `dateCreated` can be resolved from a Date object
+- ProfilePage `mainEntity` resolves a Person or Organization to a root node
+- `speakable` resolves SpeakableSpecification objects
+- paywalled `hasPart` sections resolve to WebPageElement objects
 
 ```ts
 defineWebPage({
@@ -82,6 +94,8 @@ Unhead can infer a page subtype from the final URL path segment:
 - `/checkout` → `CheckoutPage`
 - `/contact`, `/get-in-touch`, `/contact-us` → `ContactPage`
 - `/faq` → `FAQPage`
+
+A `/faq` path still produces `FAQPage`. Google no longer shows a rich result for that type.
 
 ## Example
 
@@ -127,6 +141,7 @@ export interface WebPageSimple extends Thing {
   isPartOf?: NodeRelation<WebSite>
   /**
    * A reference-by-ID to the Organization node.
+   * Note: Only for the home page.
    */
   about?: NodeRelation<Organization>
   /**
@@ -142,13 +157,19 @@ export interface WebPageSimple extends Thing {
    */
   datePublished?: ResolvableDate
   /**
+   * The time at which the page was created.
+   */
+  dateCreated?: ResolvableDate
+  /**
    * The time at which the page was last modified, in ISO 8601 format; e.g., 2015-10-31T16:10:29+00:00.
    */
   dateModified?: ResolvableDate
   /**
    * A reference-by-ID to a node representing the page's featured image.
+   *
+   * Pass `false` to opt out of the automatic `primaryImageOfPage` logo inheritance.
    */
-  primaryImageOfPage?: NodeRelation<ImageObject | string>
+  primaryImageOfPage?: NodeRelation<ImageObject | string> | false | null
   /**
    * A reference-by-ID to a node representing the page's breadcrumb structure.
    */
@@ -160,7 +181,15 @@ export interface WebPageSimple extends Thing {
   /**
    * A SpeakableSpecification object which identifies any content elements suitable for spoken results.
    */
-  speakable?: unknown
+  speakable?: NodeRelations<SpeakableSpecification>
+  /**
+   * Whether the page is available without a subscription or registration.
+   */
+  isAccessibleForFree?: boolean
+  /**
+   * Sections or creative works contained by this page.
+   */
+  hasPart?: NodeRelations<WebPageElement | Thing>
   /**
    * The time at which the page was last reviewed, in ISO 8601 format.
    */
@@ -174,6 +203,6 @@ export interface WebPageSimple extends Thing {
    *
    * Note it's on by default for most page types.
    */
-  potentialAction?: Arrayable<(ReadAction | unknown)>
+  potentialAction?: Arrayable<ReadAction | Thing>
 }
 ```

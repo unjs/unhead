@@ -1,6 +1,14 @@
+/**
+ * The Unhead DevTools **page script**, loaded into the user app's page as the
+ * dock's client script. It serializes the live head and owns that snapshot as
+ * the in-page channel's shared state; the panel iframe mirrors it.
+ */
+import type { UnheadChannelProtocol } from './channel'
 import type { SeoOverview, SerializedScript, SerializedTag, SerializedValidationRule, TagRenderMode, UnheadDevtoolsState } from './rpc/types'
+import { createPageScriptChannel } from 'devframe/in-page-channel'
+import { UNHEAD_CHANNEL } from './channel'
 
-const __UNHEAD_VERSION__ = '' // replaced at serve-time by the Vite plugin
+const GLOBAL_FLAG = '__unhead_devtools_page_script__'
 
 declare global {
   interface Window {
@@ -10,6 +18,7 @@ declare global {
       push?: (e: any) => void
     }
     __unhead_devtools__?: any
+    [GLOBAL_FLAG]?: boolean
   }
 }
 
@@ -73,6 +82,20 @@ function safeSerialize(value: any, seen = new WeakSet()): any {
     result[key] = safeSerialize(value[key], seen)
   }
   return result
+}
+
+function serializeTagContent(value: unknown): any {
+  if (value == null || typeof value === 'string')
+    return value
+  if (typeof value === 'function') {
+    try {
+      return String(value)
+    }
+    catch {
+      return safeSerialize(value)
+    }
+  }
+  return safeSerialize(value)
 }
 
 function resolveEntryMode(entry: any, wasSSR: boolean, ssrSources: Set<string>, wasStreamed: boolean): TagRenderMode {
@@ -159,9 +182,10 @@ function serializeHeadState(head: any, wasSSR = false, ssrPayload: { entries: an
         const weight = tag._w ?? weightFn(tag)
         allTags.push({
           tag: tagName,
-          props: { ...tag.props },
-          innerHTML: tag.innerHTML,
-          textContent: tag.textContent,
+          // Props can hold non-cloneable values (event handlers); the channel uses structured clone.
+          props: safeSerialize(tag.props || {}),
+          innerHTML: serializeTagContent(tag.innerHTML),
+          textContent: serializeTagContent(tag.textContent),
           position: tag.tagPosition,
           priority: weight,
           order: tag._p,
@@ -254,12 +278,15 @@ function serializeHeadState(head: any, wasSSR = false, ssrPayload: { entries: an
   if (head._scripts) {
     for (const [id, script] of Object.entries(head._scripts)) {
       const s = script as any
+      const src = s.src || s.input?.src || ''
       scripts.push({
         id,
-        src: s.src || s.input?.src || '',
+        src,
+        size: scriptSize(src),
         status: s.status || 'unknown',
         warmupStrategy: s._warmupEl ? (s._warmupStrategy || 'preload') : undefined,
-        events: s._events || [],
+        // Shared state may freeze snapshots; keep runtime events mutable.
+        events: (s._events || []).map(({ type, timestamp }: SerializedScript['events'][number]) => ({ type, timestamp })),
         fetchpriority: s.input?.fetchpriority,
         crossorigin: s.input?.crossorigin,
         defer: s.input?.defer,
@@ -290,7 +317,7 @@ function serializeHeadState(head: any, wasSSR = false, ssrPayload: { entries: an
   }))
 
   return {
-    version: __UNHEAD_VERSION__,
+    url: location.href,
     entries,
     tags: allTags.sort((a, b) => (a.priority ?? 100) === (b.priority ?? 100) ? (a.order ?? 0) - (b.order ?? 0) : (a.priority ?? 100) - (b.priority ?? 100)),
     plugins,
@@ -298,7 +325,7 @@ function serializeHeadState(head: any, wasSSR = false, ssrPayload: { entries: an
     scripts,
     seo: extractSeoOverview(allTags, title),
     titleTemplate: head._titleTemplate
-      ? (typeof head._titleTemplate === 'function' ? String(head._titleTemplate) : head._titleTemplate)
+      ? serializeTagContent(head._titleTemplate)
       : null,
     templateParams,
     separator: head._separator || '|',
@@ -308,6 +335,22 @@ function serializeHeadState(head: any, wasSSR = false, ssrPayload: { entries: an
     tagTypeCounts,
     validationRules,
   }
+}
+
+/** Read a script's size from Resource Timing, so the panel never refetches it. */
+function scriptSize(src: string): number | undefined {
+  if (!src || typeof performance === 'undefined')
+    return
+  let url: string
+  try {
+    url = new URL(src, location.href).href
+  }
+  catch {
+    // An unparseable src never loaded, so there is no timing entry to read.
+    return
+  }
+  const entry = performance.getEntriesByName(url).at(-1) as PerformanceResourceTiming | undefined
+  return entry?.encodedBodySize || undefined
 }
 
 function detectSSR(): boolean {
@@ -322,58 +365,26 @@ function detectSSR(): boolean {
 }
 
 function connectBridge(head: any) {
-  let sharedState: any
-
   const wasSSR = detectSSR()
   const ssrPayload = readSSRDevtoolsPayload()
+  const channel = createPageScriptChannel<UnheadChannelProtocol>({ name: UNHEAD_CHANNEL, functions: {} })
 
-  function syncToSharedState() {
-    if (!sharedState)
-      return
-    const newState = serializeHeadState(head, wasSSR, ssrPayload)
-    sharedState.mutate((draft: any) => {
-      Object.assign(draft, newState)
+  channel.sharedState.get('state', { initialValue: serializeHeadState(head, wasSSR, ssrPayload) })
+    .then((sharedState) => {
+      function syncToSharedState() {
+        const newState = serializeHeadState(head, wasSSR, ssrPayload)
+        sharedState.mutate((draft: any) => {
+          Object.assign(draft, newState)
+        })
+      }
+      if (head.hooks)
+        head.hooks.hook('dom:rendered', syncToSharedState)
+      // Initial sync after a short delay to capture early entries
+      setTimeout(syncToSharedState, 500)
     })
-  }
-
-  async function init() {
-    const { getDevToolsClientContext } = await import('@vitejs/devtools-kit/client')
-
-    // Retry until DevTools client context is available
-    let ctx = getDevToolsClientContext()
-    if (!ctx) {
-      let retries = 0
-      await new Promise<void>((resolve) => {
-        const timer = globalThis.setInterval(() => {
-          ctx = getDevToolsClientContext()
-          if (ctx || ++retries > 50) {
-            globalThis.clearInterval(timer)
-            if (!ctx)
-              console.warn('[unhead bridge] gave up waiting for DevTools context after 50 retries')
-            resolve()
-          }
-        }, 100)
-      })
-    }
-    if (!ctx) {
-      console.warn('[unhead bridge] no DevTools client context, aborting')
-      return
-    }
-
-    sharedState = await (ctx.rpc.sharedState as any).get('unhead:state', {
-      initialValue: serializeHeadState(head, wasSSR, ssrPayload),
+    .catch((err) => {
+      console.error('[unhead devtools] page script init failed:', err)
     })
-
-    if (head.hooks)
-      head.hooks.hook('dom:rendered', syncToSharedState)
-
-    // Initial sync after a short delay to capture early entries
-    setTimeout(syncToSharedState, 500)
-  }
-
-  init().catch((err) => {
-    console.error('[unhead bridge] init failed:', err)
-  })
 }
 
 function findHead(): any {
@@ -403,12 +414,17 @@ function pollForHead() {
   }, 100)
 }
 
-if (typeof window !== 'undefined') {
+/**
+ * Boot the page script once per page. The hub calls this default export when it
+ * loads the dock's client script; repeated calls are no-ops.
+ */
+export default function setupUnheadPageScript(): void {
+  if (typeof window === 'undefined' || window[GLOBAL_FLAG])
+    return
+  window[GLOBAL_FLAG] = true
   const head = findHead()
-  if (head) {
+  if (head)
     connectBridge(head)
-  }
-  else {
+  else
     pollForHead()
-  }
 }

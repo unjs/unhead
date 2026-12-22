@@ -11,6 +11,10 @@
   createDomRenderer: function
   createHead: function
   renderDOMHead: function
+./lazy:
+  createDeferredHead: function
+  createHead: function
+  deferredHeadLifecycle: function
 ./legacy:
   activeHead: object
   createHead: function
@@ -40,6 +44,7 @@
   MinifyPlugin: function
   PromisesPlugin: function
   SafeInputPlugin: object
+  ServerOnlyCrawlerTagsPlugin: object
   TemplateParamsPlugin: function
   ValidatePlugin: function
 ./scripts:
@@ -54,6 +59,7 @@
   createHead: function
   createServerRenderer: function
   escapeHtml: function
+  prepareHeadInput: function
   prepareTemplate: function
   propsToString: function
   renderSSRHead: function
@@ -62,6 +68,7 @@
   transformHtmlTemplate: function
   transformHtmlTemplateRaw: function
 ./stream/client:
+  attachStreamHead: function
   createStreamableHead: function
   DEFAULT_STREAM_KEY: string
 ./stream/iife:
@@ -75,6 +82,8 @@
   renderShell: function
   renderSSRHeadShell: function
   renderSSRHeadSuspenseChunk: function
+  renderStreamBodyTags: function
+  renderStreamEnd: function
   wrapStream: function
 ./stream/unplugin:
   buildStreamingPluginOptions: function
@@ -94,6 +103,8 @@
   HasElementTags: object
   hashTag: function
   hasOwn: function
+  isCrawlerMetaKey: function
+  isCrawlerTag: function
   isMetaArrayDupeKey: function
   MetaTagsArrayable: object
   normalizeEntryToTags: function
@@ -147,3 +158,5 @@
   validateInputShape: function
   VALIDATION_RULE_IDS: object
   viewportUserScalable: function
+./vite:
+  htmlTagsToHead: function

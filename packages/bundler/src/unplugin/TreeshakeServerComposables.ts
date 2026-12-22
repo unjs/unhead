@@ -5,9 +5,8 @@ import MagicString from 'magic-string'
 import { ScopeTracker, ScopeTrackerImport, walk } from 'oxc-walker'
 import { createUnplugin } from 'unplugin'
 import { parseAndWalkSource } from './parser'
-import { createJsVueTransformIdFilter, isVueScriptRequest, NODE_MODULES_RE, resolveBuildConsumer, splitTransformId } from './utils'
+import { createJsVueTransformIdFilter, isVueScriptRequest, JS_EXT_RE, NODE_MODULES_RE, resolveBuildConsumer, splitTransformId } from './utils'
 
-const TRANSFORM_RE = /\.(?:(?:c|m)?j|t)sx?$/
 const SERVER_COMPOSABLE_RE = /\b(?:useServerHead|useServerHeadSafe|useServerSeoMeta|useSchemaOrg)\b/
 
 const functionNames = new Set([
@@ -49,33 +48,28 @@ export const TreeshakeServerComposables = createUnplugin<TreeshakeServerComposab
     if (NODE_MODULES_RE.test(pathname))
       return false
 
-    // Included
-    if (options.filter?.include?.some(pattern => id.match(pattern)))
-      return true
-
     // Excluded
     if (options.filter?.exclude?.some(pattern => id.match(pattern)))
       return false
+
+    // Included
+    if (options.filter?.include?.some(pattern => id.match(pattern)))
+      return true
 
     // vue files
     if (isVueScriptRequest(pathname, query))
       return true
 
     // js files
-    if (TRANSFORM_RE.test(pathname))
+    if (JS_EXT_RE.test(pathname))
       return true
 
     return false
   }
 
-  function shouldTransformCode(code: string): boolean {
-    return SERVER_COMPOSABLE_RE.test(code)
-  }
-
   return {
     name: 'unhead:remove-server-composables',
     enforce: 'post',
-    transformInclude: shouldTransformId,
 
     transform: {
       filter: {
@@ -89,12 +83,11 @@ export const TreeshakeServerComposables = createUnplugin<TreeshakeServerComposab
         if (resolveBuildConsumer(this, fallbackConsumer) !== 'client')
           return
 
+        // `filter.id` admits `.vue` sub-requests of any block type, and it
+        // cannot express the caller's `filter.exclude`, so the id still needs
+        // a second look. `filter.code` already guaranteed the composables.
         if (!shouldTransformId(id))
           return
-
-        if (!shouldTransformCode(code)) {
-          return
-        }
 
         const scopeTracker = new ScopeTracker({ preserveExitedScopes: true })
         const ast = parseAndWalkSource(code, id, { scopeTracker })
@@ -106,9 +99,9 @@ export const TreeshakeServerComposables = createUnplugin<TreeshakeServerComposab
         walk(ast.program, {
           scopeTracker,
           enter(node: any, parent: any) {
-            // Only remove statement-level calls: `useServerHead(...)` as its
-            // own expression statement. Nested usage (assignments, arguments)
-            // is left untouched.
+            // Replace standalone calls with an empty statement. Required
+            // bodies (if, loops, labels) must not consume the next statement.
+            // Nested usage (assignments, arguments) is left untouched.
             if (
               parent?.type !== 'ExpressionStatement'
               || node.type !== 'CallExpression'
@@ -127,7 +120,7 @@ export const TreeshakeServerComposables = createUnplugin<TreeshakeServerComposab
                 && functionNames.has(decl.node.imported.name)
                 && isUnheadPackage(decl.importNode.source.value)
               ) {
-                s.remove(parent.start, parent.end)
+                s.overwrite(parent.start, parent.end, ';')
               }
               return
             }
@@ -140,7 +133,7 @@ export const TreeshakeServerComposables = createUnplugin<TreeshakeServerComposab
             // No declaration in scope: treat a known name as an auto-import
             // (e.g. Nuxt) and remove it.
             if (functionNames.has(node.callee.name))
-              s.remove(parent.start, parent.end)
+              s.overwrite(parent.start, parent.end, ';')
           },
         })
 

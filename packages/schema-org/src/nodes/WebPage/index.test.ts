@@ -1,6 +1,6 @@
 import type { WebPage } from './index'
 import { expect } from 'vitest'
-import { defineImage, defineOrganization, defineReadAction, defineWebPage, defineWebSite, useSchemaOrg } from '../../'
+import { defineImage, defineOrganization, definePerson, defineReadAction, defineWebPage, defineWebSite, useSchemaOrg } from '../../'
 import { findNode, injectSchemaOrg, useSetup } from '../../../test'
 import { IdentityId, idReference, prefixId } from '../../utils'
 import { PrimaryWebSiteId } from '../WebSite'
@@ -104,6 +104,52 @@ describe('defineWebPage', () => {
       const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
 
       expect(webPage?.['@type']).toEqual(['WebPage', 'FAQPage'])
+    })
+  })
+
+  it('resolves ProfilePage entities and feature properties', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineWebPage({
+          '@type': 'ProfilePage',
+          'dateCreated': new Date(Date.UTC(2025, 0, 1)),
+          'mainEntity': definePerson({
+            name: 'Ada Lovelace',
+            alternateName: 'ada',
+            identifier: {
+              name: 'Profile ID',
+              value: 'profile-1',
+            },
+            interactionStatistic: {
+              interactionType: 'FollowAction',
+              userInteractionCount: 42,
+            },
+          }),
+        }),
+      ])
+
+      const graphNodes = await injectSchemaOrg(head)
+
+      expect(graphNodes[0]).toMatchObject({
+        '@type': ['WebPage', 'ProfilePage'],
+        'dateCreated': '2025-01-01T00:00:00.000Z',
+        'mainEntity': {
+          '@id': 'https://example.com/#/schema/person/1',
+        },
+      })
+      expect(graphNodes[1]).toMatchObject({
+        '@type': 'Person',
+        'alternateName': 'ada',
+        'identifier': {
+          '@type': 'PropertyValue',
+          'name': 'Profile ID',
+          'value': 'profile-1',
+        },
+        'interactionStatistic': {
+          '@type': 'InteractionCounter',
+        },
+        'name': 'Ada Lovelace',
+      })
     })
   })
 
@@ -260,6 +306,53 @@ describe('defineWebPage', () => {
       expect(webPage?.['@type']).toEqual('WebPage')
     })
   })
+
+  it.each([
+    ['/contact', 'ContactPage'],
+    ['/Contact', 'ContactPage'],
+    ['/en/info/Contact', 'ContactPage'],
+    ['/CONTACT-US', 'ContactPage'],
+    ['/Get-In-Touch', 'ContactPage'],
+    ['/About', 'AboutPage'],
+    ['/our-pages/ABOUT-US', 'AboutPage'],
+    ['/Search', 'SearchResultsPage'],
+    ['/CHECKOUT', 'CheckoutPage'],
+    ['/Faq', 'FAQPage'],
+  ])('infers @type from %s without changing the URL', async (path, type) => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineWebPage()])
+
+      const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+      expect(webPage?.['@type']).toEqual(['WebPage', type])
+      expect(webPage?.url).toEqual(`https://example.com${path}`)
+      expect(webPage?.['@id']).toEqual(`https://example.com${path}#webpage`)
+    }, { path })
+  })
+
+  it.each(['/kontakt', '/Unknown', '/Contact/details'])('keeps %s as a WebPage', async (path) => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineWebPage()])
+
+      const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+      expect(webPage?.['@type']).toEqual('WebPage')
+    }, { path })
+  })
+
+  it.each<{ type: WebPage['@type'], expected: WebPage['@type'] }>([
+    { type: 'WebPage', expected: 'WebPage' },
+    { type: 'AboutPage', expected: ['WebPage', 'AboutPage'] },
+    { type: ['CollectionPage', 'SearchResultsPage'], expected: ['WebPage', 'CollectionPage', 'SearchResultsPage'] },
+  ])(
+    'preserves explicit @type $type on a matching path',
+    async ({ type, expected }) => {
+      await useSetup(async (head) => {
+        useSchemaOrg(head, [defineWebPage({ '@type': type })])
+
+        const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+        expect(webPage?.['@type']).toEqual(expected)
+      }, { path: '/Contact' })
+    },
+  )
 
   it('supports augmentation with defaults', async () => {
     await useSetup(async (head) => {
@@ -427,6 +520,40 @@ describe('defineWebPage', () => {
       expect(webPage?.about).toEqual(idReference(prefixId('https://example.com/', IdentityId)))
       expect(webPage?.isPartOf).toEqual(idReference(prefixId('https://example.com/', PrimaryWebSiteId)))
       expect(webPage?.primaryImageOfPage).toEqual(idReference(prefixId('https://example.com/', '#logo')))
+    })
+  })
+
+  it('primaryImageOfPage: false opts out of logo inheritance', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineWebPage({
+          primaryImageOfPage: false,
+        }),
+        defineOrganization({
+          name: 'Harlan Wilton',
+          logo: '/logo.png',
+        }),
+      ])
+
+      const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+      expect(webPage).not.toHaveProperty('primaryImageOfPage')
+    })
+  })
+
+  it('primaryImageOfPage: false opts out of logo inheritance when the organization resolves first', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineOrganization({
+          name: 'Harlan Wilton',
+          logo: '/logo.png',
+        }),
+        defineWebPage({
+          primaryImageOfPage: false,
+        }),
+      ])
+
+      const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+      expect(webPage).not.toHaveProperty('primaryImageOfPage')
     })
   })
 

@@ -1,3 +1,4 @@
+import type { SetupHooks } from '../lazy/deferred'
 import type {
   RawInput,
   Unhead,
@@ -10,15 +11,17 @@ import type {
   UseScriptContext,
   UseScriptContextOptions,
   UseScriptInput,
+  UseScriptLoaderInput,
+  UseScriptLoaderOptions,
   UseScriptOptions,
   UseScriptResolvedInput,
   UseScriptReturn,
   UseScriptScopeReturn,
   WarmupStrategy,
 } from './types'
+import { callHook } from '../utils/callHook'
 import { hasOwn } from '../utils/hasOwn'
-import { callHook } from '../utils/hooks'
-import { createForwardingProxy, createNoopedRecordingProxy, replayProxyRecordings } from './proxy'
+import { createScriptProxy } from './proxy'
 import { createScriptScope } from './scope'
 import { createScriptWaitFor } from './waitFor'
 
@@ -30,32 +33,76 @@ import { createScriptWaitFor } from './waitFor'
 type ScriptApi = Record<symbol | string, any>
 type ResolveScriptOptions<R> = Omit<UseScriptOptions<any>, 'resolve' | 'use'> & { resolve: (ctx: UseScriptContextOptions) => R, use?: never }
 type ResolvedScriptApi<R> = Extract<NonNullable<Awaited<R>>, ScriptApi>
+function noop() {}
 
+function tryParseUrl(src: string, base?: string): URL | undefined {
+  try {
+    return new URL(src, base)
+  }
+  catch {
+    // URL rejection is an expected non-HTTP source at this boundary.
+    return undefined
+  }
+}
+
+function parseHttpOrigin(src: string, baseURI?: string): string | undefined {
+  const absoluteUrl = tryParseUrl(src)
+  if (absoluteUrl) {
+    if (absoluteUrl.protocol !== 'http:' && absoluteUrl.protocol !== 'https:')
+      return
+    // Use another host so same-scheme relative URLs cannot match the absolute parse.
+    const resolvedUrl = tryParseUrl(src, `${absoluteUrl.protocol}//${absoluteUrl.hostname === 'a' ? 'b' : 'a'}`)
+    if (resolvedUrl?.origin === absoluteUrl.origin)
+      return absoluteUrl.origin
+    return baseURI && !baseURI.startsWith(absoluteUrl.protocol) ? absoluteUrl.origin : undefined
+  }
+
+  const httpUrl = tryParseUrl(src, 'http://a')
+  const httpsUrl = tryParseUrl(src, 'https://b')
+  if (!httpUrl || !httpsUrl)
+    return
+
+  // Prefer the parse that preserves an explicit default port.
+  return httpUrl.hostname === httpsUrl.hostname
+    ? `//${httpUrl.port ? httpUrl.host : httpsUrl.host}`
+    : undefined
+}
+
+export function useScript<T extends Record<symbol | string, any>>(head: Unhead<any>, _input: UseScriptLoaderInput<T>, _options: UseScriptLoaderOptions<T> & { scope: true }): ScriptScope<T>
+export function useScript<T extends Record<symbol | string, any>>(head: Unhead<any>, _input: UseScriptLoaderInput<T>, _options?: UseScriptLoaderOptions<T> & { scope?: false }): ScriptInstance<T>
+export function useScript<T extends Record<symbol | string, any>>(head: Unhead<any>, _input: UseScriptLoaderInput<T>, _options?: UseScriptLoaderOptions<T>): ScriptInstance<T> | ScriptScope<T>
 export function useScript<R>(head: Unhead<any>, _input: UseScriptInput, _options: ResolveScriptOptions<R> & { scope: true }): ScriptScope<ResolvedScriptApi<R>>
 export function useScript<R>(head: Unhead<any>, _input: UseScriptInput, _options: ResolveScriptOptions<R> & { scope?: false }): ScriptInstance<ResolvedScriptApi<R>>
 export function useScript<R>(head: Unhead<any>, _input: UseScriptInput, _options: ResolveScriptOptions<R>): ScriptInstance<ResolvedScriptApi<R>> | ScriptScope<ResolvedScriptApi<R>>
 export function useScript<T extends Record<symbol | string, any> = Record<symbol | string, any>>(head: Unhead<any>, _input: UseScriptInput, _options: UseScriptOptions<T> & { scope: true }): UseScriptScopeReturn<T>
 export function useScript<T extends Record<symbol | string, any> = Record<symbol | string, any>>(head: Unhead<any>, _input: UseScriptInput, _options?: UseScriptOptions<T> & { scope?: false }): UseScriptReturn<T>
 export function useScript<T extends Record<symbol | string, any> = Record<symbol | string, any>>(head: Unhead<any>, _input: UseScriptInput, _options?: UseScriptOptions<T>): UseScriptReturn<T> | UseScriptScopeReturn<T>
-export function useScript<T extends Record<symbol | string, any> = Record<symbol | string, any>>(head: Unhead<any>, _input: UseScriptInput, _options?: UseScriptOptions<T>): UseScriptReturn<T> | UseScriptScopeReturn<T> {
+export function useScript<T extends Record<symbol | string, any> = Record<symbol | string, any>>(head: Unhead<any>, _input: UseScriptInput | UseScriptLoaderInput<T>, _options?: UseScriptOptions<T> | UseScriptLoaderOptions<T>): UseScriptReturn<T> | UseScriptScopeReturn<T> {
   return _useScript(head, _input, _options, !!_options?.scope)
 }
 
 /** Resolve the shared script and optionally attach a consumer scope. */
-function _useScript<T extends Record<symbol | string, any> = Record<symbol | string, any>>(head: Unhead<any>, _input: UseScriptInput, _options: UseScriptOptions<T> | undefined, scoped: boolean): UseScriptReturn<T> | UseScriptScopeReturn<T> {
+function _useScript<T extends Record<symbol | string, any> = Record<symbol | string, any>>(head: Unhead<any>, _input: UseScriptInput | UseScriptLoaderInput<T>, _options: UseScriptOptions<T> | UseScriptLoaderOptions<T> | undefined, scoped: boolean): UseScriptReturn<T> | UseScriptScopeReturn<T> {
   // Event handlers below capture this head, so never mutate an input object that
   // may be reused by another SSR request or client app.
-  const input: UseScriptResolvedInput = typeof _input === 'string' ? { src: _input } : { ..._input }
+  const loaderInput = typeof _input === 'object' && 'loader' in _input ? _input : undefined
+  const loader = loaderInput?.loader
+  const input: UseScriptResolvedInput | Omit<UseScriptLoaderInput<T>, 'loader'> = typeof _input === 'string'
+    ? { src: _input }
+    : loaderInput
+      ? { key: loaderInput.key }
+      : { ..._input }
   const {
     beforeInit,
     eventContext: _eventContext,
-    resolve: resolveApi,
+    resolve: optionResolve,
     scope: _scope,
     trigger,
     use,
     warmupStrategy: _warmupStrategy,
     ...entryOptions
   } = _options || {}
+  const resolveApi = loader || optionResolve
   const id = input.key || input.src || (typeof input.innerHTML === 'string' ? input.innerHTML : '')
   const scripts = head._scripts || (head._scripts = Object.create(null))
   const prevScript = hasOwn(scripts, id)
@@ -69,6 +116,11 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
       prevScript._setupTriggerHandler(trigger, false)
     return result
   }
+  const parsedOrigin = input.src ? parseHttpOrigin(input.src, head.resolvedOptions.document?.baseURI) : undefined
+  if (parsedOrigin && !hasOwn(input, 'crossorigin'))
+    input.crossorigin = 'anonymous'
+  if (parsedOrigin && input.referrerpolicy === undefined)
+    input.referrerpolicy = 'no-referrer'
   const lifecycleController = new AbortController()
   const useContext = {
     signal: lifecycleController.signal,
@@ -80,7 +132,7 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
   let initialUseError: unknown
   let initialUseFailed = false
   try {
-    initialUseResult = !head.ssr && (resolveApi || use)
+    initialUseResult = !head.ssr && !loader && (resolveApi || use)
       ? resolveUse()
       : undefined
   }
@@ -100,17 +152,72 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
       : undefined
   const _events: { type: string, timestamp: number }[] = []
   let loadError: Error | undefined
+  let resolveLoad: (value: T | false) => void = noop
+  const loadPromise = new Promise<T | false>((resolve) => {
+    if (!head.ssr)
+      resolveLoad = resolve
+  })
   const syncStatus = (s: ScriptInstance<T>['status']) => {
     // eslint-disable-next-line ts/no-use-before-define
     script.status = s
     _events.push({ type: s, timestamp: Date.now() })
-    // eslint-disable-next-line ts/no-use-before-define
-    callHook(head, 'script:updated', hookCtx)
+    const hooks = head.hooks
+    if (hooks && !hooks.callHook) {
+      const setup = hooks as unknown as SetupHooks
+      // eslint-disable-next-line ts/no-use-before-define
+      callSetupListeners(setup._hooks['script:updated'], hookCtx)
+    }
+    else {
+      // eslint-disable-next-line ts/no-use-before-define
+      callHook(head, 'script:updated', hookCtx)
+    }
   }
   const failReadiness = (reason: unknown) => {
     loadError = reason instanceof Error ? reason : new Error(String(reason))
     lifecycleController.abort(loadError)
     syncStatus('error')
+    resolveLoad(false)
+  }
+  const emitLoaded = (api: T) => queueMicrotask(() => {
+    // eslint-disable-next-line ts/no-use-before-define
+    resolveLoad(lifecycleController.signal.aborted || script.status === 'removed' ? false : api)
+  })
+  let resolvingApi = false
+  const resolveLoaded = () => {
+    if (resolvingApi)
+      return
+    resolvingApi = true
+    if (!resolveApi && !use) {
+      emitLoaded({} as T)
+      return
+    }
+    const outcome = initialUseOutcome || (() => {
+      try {
+        return Promise.resolve(resolveUse()).then(
+          api => [true, api] as const,
+          error => [false, error] as const,
+        )
+      }
+      catch (error) {
+        return Promise.resolve([false, error] as const)
+      }
+    })()
+    void outcome.then((result) => {
+      // eslint-disable-next-line ts/no-use-before-define
+      if (lifecycleController.signal.aborted || script.status === 'removed')
+        return
+      if (!result[0]) {
+        failReadiness(result[1])
+      }
+      else if (result[1]) {
+        if (loader)
+          syncStatus('loaded')
+        emitLoaded(result[1])
+      }
+      else {
+        failReadiness(new Error(`${loader ? 'loader' : 'use'}() resolved without a script API`))
+      }
+    })
   }
   let onload = typeof input.onload === 'function' ? input.onload.bind(_eventContext) : null
   let onerror = typeof input.onerror === 'function' ? input.onerror.bind(_eventContext) : null
@@ -118,12 +225,25 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
     onload = null
     onerror = null
   }
+  // A replayed server handler runs inside a render or useScript(). Report a throwing
+  // user handler instead of breaking either.
+  const callHandler = (handler: ((e: Event) => void) | null, e: Event) => {
+    try {
+      handler?.(e)
+    }
+    catch (error) {
+      console.error(error)
+    }
+  }
   input.onload = (e: Event) => {
-    if (lifecycleController.signal.aborted)
+    // the DOM renderer replays a server `onload` on every render, settle once
+    // eslint-disable-next-line ts/no-use-before-define
+    if (lifecycleController.signal.aborted || script.status === 'loaded')
       return
     try {
       syncStatus('loaded')
-      onload?.(e)
+      resolveLoaded()
+      callHandler(onload, e)
     }
     finally {
       releaseEventHandlers()
@@ -135,7 +255,8 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
     try {
       lifecycleController.abort()
       syncStatus('error')
-      onerror?.(e)
+      resolveLoad(false)
+      callHandler(onerror, e)
     }
     finally {
       releaseEventHandlers()
@@ -155,13 +276,13 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
   const _registerCb = (key: 'loaded' | 'error', cb: any, options?: EventHandlerOptions) => {
     // events will never run
     if (head.ssr) {
-      return () => {}
+      return noop
     }
     let uniqueKey: string | undefined
     if (options?.key) {
       uniqueKey = `${key}:${options.key}`
       if (_uniqueCbs.has(uniqueKey)) {
-        return () => {}
+        return noop
       }
       _uniqueCbs.add(uniqueKey)
     }
@@ -189,72 +310,7 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
         _uniqueCbs.delete(uniqueKey)
     }
   }
-  const loadPromise = new Promise<T | false>((resolve) => {
-    // promise never resolves
-    if (head.ssr)
-      return
-    // resolve on a microtask rather than requestAnimationFrame: rAF is suspended while the
-    // tab is hidden, which would defer onLoaded() callbacks indefinitely (unjs/unhead#771)
-    const emit = (api: T) => queueMicrotask(() => {
-      // eslint-disable-next-line ts/no-use-before-define
-      if (lifecycleController.signal.aborted || script.status === 'removed')
-        resolve(false)
-      else
-        resolve(api)
-    })
-    let resolvingApi = false
-    const unhook = head.hooks?.hook('script:updated', ({ script: updatedScript }: { script: ScriptInstance<T> }) => {
-      // Same-id scripts can overlap while a removed entry finishes dispatching DOM events.
-      // eslint-disable-next-line ts/no-use-before-define
-      if (updatedScript !== script)
-        return
-      // vue augmentation... not ideal
-      const status = updatedScript.status
-      if (status === 'loaded' || status === 'error' || status === 'removed') {
-        if (status === 'loaded') {
-          if (resolvingApi)
-            return
-          resolvingApi = true
-          if (!resolveApi && !use) {
-            emit({} as T)
-            unhook?.()
-            return
-          }
-
-          const useOutcome = initialUseOutcome || (() => {
-            try {
-              return Promise.resolve(resolveUse()).then(
-                api => [true, api] as const,
-                error => [false, error] as const,
-              )
-            }
-            catch (error) {
-              return Promise.resolve([false, error] as const)
-            }
-          })()
-          void useOutcome.then((outcome) => {
-            if (lifecycleController.signal.aborted || updatedScript.status === 'removed')
-              return
-            if (!outcome[0]) {
-              failReadiness(outcome[1])
-            }
-            else if (outcome[1]) {
-              emit(outcome[1])
-              unhook?.()
-            }
-            else {
-              failReadiness(new Error('use() resolved without a script API'))
-            }
-          })
-        }
-        else {
-          resolve(false) // failed to load
-          unhook?.()
-        }
-      }
-    })
-  })
-
+  let serverEl: HTMLScriptElement | undefined
   const script = {
     _loadPromise: loadPromise,
     _events,
@@ -271,10 +327,9 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
       const hadEntry = !!script.entry
       lifecycleController.abort()
       releaseEventHandlers()
-      // cancel all pending triggers
-      script._triggerAbortControllers?.forEach(ac => ac.abort())
-      script._triggerAbortControllers?.clear()
-      script._triggerPromises = [] // clear any pending promises
+      cancelTriggers()
+      // the renderer only removes a server script it adopted, which needs a render
+      serverEl?.remove()
       script._warmupEl?.dispose()
       script._warmupEl = undefined
       if (script.entry) {
@@ -287,27 +342,27 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
         delete scripts[id]
       if (script.status !== 'removed')
         syncStatus('removed')
+      resolveLoad(false)
       return hadEntry
     },
     warmup(rel: WarmupStrategy) {
       const { src } = input
-      const isCrossOrigin = !src.startsWith('/') || src.startsWith('//')
+      if (!src)
+        return
       const isPreconnect = rel === 'preconnect' || rel === 'dns-prefetch'
       let href = src
-      if (!rel || (isPreconnect && !isCrossOrigin)) {
+      if (!rel || (isPreconnect && !parsedOrigin)) {
         return
       }
-      if (isPreconnect) {
-        const $url = new URL(src)
-        href = `${$url.protocol}//${$url.host}`
-      }
+      if (isPreconnect)
+        href = parsedOrigin!
       // Type assertion is safe: runtime logic ensures `as: 'script'` is set when rel === 'preload',
       // and `as` is omitted for preconnect/dns-prefetch which don't require it.
       const link = {
         href,
         rel,
-        crossorigin: typeof input.crossorigin !== 'undefined' ? input.crossorigin : (isCrossOrigin ? 'anonymous' : undefined),
-        referrerpolicy: typeof input.referrerpolicy !== 'undefined' ? input.referrerpolicy : (isCrossOrigin ? 'no-referrer' : undefined),
+        crossorigin: input.crossorigin,
+        referrerpolicy: input.referrerpolicy,
         fetchpriority: typeof input.fetchpriority !== 'undefined' ? input.fetchpriority : 'low',
         integrity: input.integrity,
         as: rel === 'preload' ? 'script' : undefined,
@@ -320,24 +375,19 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
       if (script.status === 'removed')
         return loadPromise
       // cancel all pending triggers as we've started loading
-      script._triggerAbortControllers?.forEach(ac => ac.abort())
-      script._triggerAbortControllers?.clear()
-      script._triggerPromises = [] // clear any pending promises
-      if (!script.entry) {
+      cancelTriggers()
+      if (loader && !head.ssr && script.status === 'awaitingLoad') {
         syncStatus('loading')
-        const defaults: Partial<RawInput<'script'>> = {
-          defer: true,
-          fetchpriority: 'low',
-        }
-        // is absolute, add privacy headers
-        if (input.src && (input.src.startsWith('http') || input.src.startsWith('//'))) {
-          defaults.crossorigin = 'anonymous'
-          defaults.referrerpolicy = 'no-referrer'
-        }
+        resolveLoaded()
+      }
+      else if (!loader && !script.entry) {
+        syncStatus('loading')
         // status should get updated from script events
-        script.entry = head.push({
-          script: [{ ...defaults, ...input }],
-        }, entryOptions)
+        pushScript()
+        head._load?.().catch((error) => {
+          if (!lifecycleController.signal.aborted)
+            failReadiness(error)
+        })
       }
       if (cb)
         _registerCb('loaded', cb)
@@ -353,12 +403,13 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
       return script._setupTriggerHandler(trigger)
     },
     _setupTriggerHandler(trigger: UseScriptOptions['trigger'], removeOnError = true) {
-      const noop = () => {}
       if (script.status !== 'awaitingLoad') {
         return noop
       }
       if (((typeof trigger === 'undefined' || trigger === 'client') && !head.ssr) || trigger === 'server') {
-        script.load()
+        // without a server element (e.g. after a client navigation) load it as a client script
+        if (trigger !== 'server' || !hydrate())
+          script.load()
         return noop
       }
       else if (trigger instanceof Promise) {
@@ -441,6 +492,49 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
     },
     _cbs,
   } as any as UseScriptContext<T>
+  function cancelTriggers() {
+    script._triggerAbortControllers?.forEach(ac => ac.abort())
+    script._triggerAbortControllers?.clear()
+    script._triggerPromises = []
+  }
+  function pushScript(key?: string) {
+    script.entry = head.push({
+      script: [{ defer: true, fetchpriority: 'low', ...input, ...(key && { key }) }],
+    }, entryOptions)
+  }
+  // Adopt the server rendered element: its status comes from the `data-on*fired`
+  // flags the server handlers set, or from its next load or error event.
+  // A loader input has no `src`, so it never hydrates.
+  function hydrate() {
+    const el = !head.ssr && !script.entry && input.src && [...(head.resolvedOptions.document?.scripts || [])].find(s =>
+      (input.key ? s.getAttribute('data-hid') : s.getAttribute('src')) === id
+      // an unkeyed lookup must not take a keyed server script with the same src
+      && (input.key || (s.getAttribute('data-hid') ?? id) === id)
+      // only an element with the server flag handler can report a load that already happened
+      && s.getAttribute('onload')?.includes('fired'))
+    if (el) {
+      serverEl = el
+      cancelTriggers()
+      // Start at the status the server rendered, with no hook event: a framework hydrates
+      // with the same value, and the lazy head loads its runtime only on a 'loading' event.
+      script.status = 'loading'
+      // the DOM renderer cannot match an unkeyed server script to its tag, so key both
+      el.setAttribute('data-hid', id)
+      // An earlier render cached the element under its unkeyed identity and would skip it.
+      // Drop that entry so the next render finds the element again by its `data-hid`.
+      head._dom?._e.forEach((cached, k, cache) => cached === el && cache.delete(k))
+      pushScript(id)
+      for (const type of ['load', 'error'] as const) {
+        const handler = input[`on${type}`] as (e: Event) => void
+        if (el.dataset[`on${type}fired`])
+          // apply a settled server script after hydration, as the first DOM render would
+          setTimeout(() => handler(new Event(type)))
+        else
+          el.addEventListener(type, handler)
+      }
+    }
+    return !!el
+  }
   // script is ready
   loadPromise
     .then((api) => {
@@ -469,19 +563,25 @@ function _useScript<T extends Record<symbol | string, any> = Record<symbol | str
     throw error
   }
   if (resolveApi || use) {
-    const { proxy, stack } = createNoopedRecordingProxy<T>(head.ssr ? {} as T : initialInstance || {} as T)
+    const { proxy, resolve } = createScriptProxy<T>(head.ssr ? {} as T : initialInstance || {} as T)
     script.proxy = proxy
-    script.onLoaded((instance) => {
-      replayProxyRecordings(instance, stack)
-      script.proxy = createForwardingProxy(instance)
-    })
+    script.onLoaded(resolve)
   }
   // need to make sure it's not already registered
-  const warmupStrategy = _warmupStrategy || ((typeof trigger === 'undefined' || trigger === 'client') ? 'preload' : false)
+  const warmupStrategy = !loader && (_warmupStrategy ?? ((typeof trigger === 'undefined' || trigger === 'client') ? 'preload' : false))
   if (warmupStrategy) {
     script._warmupStrategy = warmupStrategy
     script.warmup(warmupStrategy)
   }
   scripts[id] = script
   return result
+}
+
+// Like Hookable, run setup listeners synchronously until a listener returns a promise.
+async function callSetupListeners(list: ((ctx: unknown) => unknown)[] | undefined, ctx: unknown) {
+  for (const callback of list?.slice() ?? []) {
+    const pending = callback(ctx)
+    if (pending)
+      await pending
+  }
 }

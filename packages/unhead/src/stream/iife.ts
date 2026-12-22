@@ -8,6 +8,7 @@
 import type { StreamingGlobal } from './types'
 import { createDomRenderer } from '../client/renderDOMHead'
 import { createUnhead } from '../unhead'
+import { attachStreamHead } from './queue'
 
 const DEFAULT_STREAM_KEY = '__unhead__'
 
@@ -24,53 +25,8 @@ function init(options: { streamKey?: string } = {}) {
   const doc = typeof document !== 'undefined' ? document : undefined
   const head = createUnhead(createDomRenderer(), { document: doc })
 
-  // Hydration lock - ignore client pushes until hydration completes
-  // SSR streaming pushes (from inline scripts) happen before hydration starts
-  // After IIFE init, hydration begins and components re-call useHead
-  // We skip those during hydration to preserve the SSR-streamed state
-  let hydrationLocked = true
-
-  // Unlock after microtask - hydration should be complete by then
-  queueMicrotask(() => {
-    hydrationLocked = false
-  })
-
-  // Push an entry and tag it as streamed so devtools can distinguish
-  // entries that arrived via inline streaming scripts from client pushes.
-  function pushStreamed(entry: any) {
-    const active = head.push(entry)
-    const stored = head.entries.get(active._i) as any
-    if (stored)
-      stored._streamed = true
-  }
-
-  // Consume existing queue - each item in queue is an array of entries
-  if (queue?._q) {
-    for (const entries of queue._q) {
-      for (const entry of entries) {
-        pushStreamed(entry)
-      }
-    }
-    head.dirty = true
-    head.render()
-  }
-
-  win[streamKey] = {
-    _q: queue?._q || [],
-    _head: head,
-    _hydrationLocked: () => hydrationLocked,
-    // Server pushes arrays of entries (from inline scripts during streaming)
-    push: (entries: any[]) => {
-      // During hydration, only SSR streaming scripts should push
-      // Client useHead calls are skipped to preserve streamed state
-      for (const entry of entries) {
-        pushStreamed(entry)
-      }
-      head.dirty = true
-      head.render()
-    },
-  } satisfies StreamingGlobal
-
+  const stream = win[streamKey] = queue || { _q: [] }
+  attachStreamHead(stream, head)
   return head
 }
 

@@ -1,5 +1,6 @@
 import type { Thing } from '../../types'
 import { defineSchemaOrgResolver } from '../../core'
+import { resolveWithBase } from '../../utils'
 
 export interface VirtualLocationSimple extends Thing {
   '@type'?: 'VirtualLocation'
@@ -9,7 +10,7 @@ export interface VirtualLocationSimple extends Thing {
 export interface VirtualLocation extends VirtualLocationSimple {}
 
 /**
- * Describes a HowTo guide, which contains a series of steps.
+ * Describes an online location, such as the URL of an online event. A string input becomes the `url`.
  */
 export const virtualLocationResolver = defineSchemaOrgResolver<VirtualLocation, VirtualLocation | string>({
   cast(node) {
@@ -22,5 +23,10 @@ export const virtualLocationResolver = defineSchemaOrgResolver<VirtualLocation, 
   },
   defaults: {
     '@type': 'VirtualLocation',
+  },
+  resolve(node, ctx) {
+    if (node.url)
+      node.url = resolveWithBase(ctx.meta.host, node.url)
+    return node
   },
 })

@@ -1,34 +1,27 @@
 import type { PreparedHtmlTemplateWithIndexes, PreparedTemplate } from '../parser'
 import type { ServerUnhead } from '../server/createHead'
-import type { CreateStreamableServerHeadOptions, ResolvableHead, SSRHeadPayload, Unhead } from '../types'
+import type { CreateStreamableServerHeadOptions, HeadTag, ResolvableHead, SSRHeadPayload, Unhead } from '../types'
 import { applyHeadToHtml, parseHtmlForIndexes } from '../parser'
 import { createHead } from '../server/createHead'
-import { resolveHeadInput } from '../utils/normalize'
+import { callHook } from '../utils/callHook'
+import { dedupeKey, hashTag } from '../utils/dedupe'
+import { unpackMeta } from '../utils/meta'
+import { normalizeEntryToTags, normalizeProps, resolveHeadInput } from '../utils/normalize'
 import { DEFAULT_STREAM_KEY } from './client'
+import { parseStreamKey } from './key'
+import { createPatchBoundary } from './patchBoundary'
 
 const LT_RE = /</g
 const GT_RE = />/g
 const AMP_RE = /&/g
-const SSR_OUTLET_RE = /<!--\s*(?:app-html|ssr-outlet)\s*-->/
+const BACKSLASH_RE = /\\/g
+const QUOTE_RE = /["'`$]/g
+const CSP_NONCE_RE = /^[\w+/-]+=*$/
 
 // Lazy pure memo (CONTRIBUTING.md side-effects policy): constant-derived,
 // stateless, so it can be shared across streams without import-time work.
 let encoder: TextEncoder | undefined
 let preparedStreamingLayouts: WeakMap<PreparedTemplate, StreamingTemplateLayout | null> | undefined
-
-// Conservative ASCII identifier: must be a safe `window.<name>` accessor.
-// Disallows anything that could break out of the dot-notation sink used by
-// the bootstrap and suspense-chunk scripts (GHSA-x7mm-9vvv-64w8).
-const VALID_STREAM_KEY_RE = /^[$_a-z][$\w]*$/i
-
-function assertValidStreamKey(streamKey: string): void {
-  if (typeof streamKey !== 'string' || !VALID_STREAM_KEY_RE.test(streamKey)) {
-    throw new Error(
-      `[unhead] Invalid streamKey: must be a valid JavaScript identifier matching ${VALID_STREAM_KEY_RE}. `
-      + `Received: ${JSON.stringify(streamKey)}`,
-    )
-  }
-}
 
 /**
  * Base context with just the head instance.
@@ -92,13 +85,16 @@ export interface WebStreamableHeadContext<T = ResolvableHead> extends BaseStream
 export function createStreamableHead<T = ResolvableHead>(
   options: CreateStreamableServerHeadOptions = {},
 ): StreamableHeadContext<T> {
-  const { streamKey, ...rest } = options
-  if (streamKey !== undefined)
-    assertValidStreamKey(streamKey)
+  const { streamKey, writesBodyTags, nonce, ...rest } = options
+  const parsedStreamKey = streamKey === undefined ? undefined : parseStreamKey(streamKey)
   const head = createHead<T>({
     ...rest,
-    experimentalStreamKey: streamKey,
+    experimentalStreamKey: parsedStreamKey,
   })
+  if (writesBodyTags)
+    streamState(head).writesBodyTags = true
+  if (nonce)
+    streamState(head).nonce = nonce
 
   let resolveShellReady: () => void
   const shellReady = new Promise<void>((resolve) => {
@@ -113,8 +109,7 @@ export function createStreamableHead<T = ResolvableHead>(
 }
 function getStreamKey(head: Unhead<any>): string {
   const key = head.resolvedOptions.experimentalStreamKey || DEFAULT_STREAM_KEY
-  assertValidStreamKey(key)
-  return key
+  return parseStreamKey(key)
 }
 
 /**
@@ -129,9 +124,21 @@ function getStreamKey(head: Unhead<any>): string {
  * @returns An inline `<script>` tag string
  */
 export function createBootstrapScript(streamKey: string = DEFAULT_STREAM_KEY, nonce?: string): string {
-  assertValidStreamKey(streamKey)
-  const nonceAttr = nonce ? ` nonce="${nonce.replace(/"/g, '&quot;')}"` : ''
-  return `<script${nonceAttr}>window.${streamKey}={_q:[],push(e){this._q.push(e)}}</script>`
+  const parsedStreamKey = parseStreamKey(streamKey)
+  const nonceAttr = renderNonceAttribute(nonce)
+  // `inline` mode runs the client IIFE above this script, so never clobber an
+  // already-installed queue. Doing so drops every streamed patch.
+  return `<script${nonceAttr}>window.${parsedStreamKey}||(window.${parsedStreamKey}={_q:[],push(e){this._q.push(e)}})</script>`
+}
+
+function renderNonceAttribute(nonce?: string): string {
+  return nonce ? ` nonce="${nonce.replace(AMP_RE, '&amp;').replace(/"/g, '&quot;')}"` : ''
+}
+
+// A late patch must carry no quotes, so it writes the nonce unquoted. CSP nonces are
+// base64 or base64url. A nonce outside that syntax cannot match a policy anyway.
+function unquotedNonce(nonce?: string): string {
+  return nonce && CSP_NONCE_RE.test(nonce) ? ` nonce=${nonce}` : ''
 }
 
 /**
@@ -147,11 +154,16 @@ export function createBootstrapScript(streamKey: string = DEFAULT_STREAM_KEY, no
  * ```ts
  * const { headTags, bodyTags, bodyTagsOpen, htmlAttrs, bodyAttrs } = renderShell(head)
  * const shell = `<!DOCTYPE html><html${htmlAttrs}><head>${headTags}</head><body${bodyAttrs}>${bodyTagsOpen}`
+ *
+ * // Stream the app, then close it with the streamed body tags.
+ * res.end(`${renderStreamBodyTags(head)}${bodyTags}</body></html>`)
  * ```
  */
 export function renderShell(head: Unhead<any, SSRHeadPayload>): SSRHeadPayload {
   const result = head.render()
+  rememberShellBodyTags(head)
   head.entries.clear()
+  streamState(head).shellRendered = true
   return result
 }
 
@@ -174,11 +186,13 @@ export function renderShell(head: Unhead<any, SSRHeadPayload>): SSRHeadPayload {
  * ```
  */
 export function renderSSRHeadShell(head: Unhead<any>, template: string | PreparedTemplate): string {
-  const parsed = typeof template === 'string' ? parseHtmlForIndexes(template) : template
-  const result = applyShellToTemplate(head, head.render() as SSRHeadPayload, parsed)
-  // Only clear entries once the shell has been successfully produced so a
-  // template failure leaves them intact for retry.
+  const ssr = head.render() as SSRHeadPayload
+  const parsed = typeof template === 'string' ? parseHtmlForIndexes(template, ssr.bodyTags ? 'body-close' : 'body-open') : template
+  const result = applyShellToTemplate(head, ssr, parsed)
+  rememberShellBodyTags(head)
+  // Keep entries when template rendering fails, so the caller can retry.
   head.entries.clear()
+  streamState(head).shellRendered = true
   return result
 }
 
@@ -189,10 +203,47 @@ export function renderSSRHeadShell(head: Unhead<any>, template: string | Prepare
 function applyShellToTemplate(head: Unhead<any>, ssr: SSRHeadPayload, parsed: ReturnType<typeof parseHtmlForIndexes>): string {
   return applyHeadToHtml(parsed, {
     htmlAttrs: ssr.htmlAttrs,
-    headTags: createBootstrapScript(getStreamKey(head)) + ssr.headTags,
+    headTags: createBootstrapScript(getStreamKey(head), head._stream?.nonce) + ssr.headTags,
     bodyAttrs: ssr.bodyAttrs,
+    bodyTagsOpen: ssr.bodyTagsOpen,
     bodyTags: ssr.bodyTags,
   })
+}
+
+/**
+ * Normalizes the entries that have not been flushed yet, for inspection only.
+ *
+ * Mirrors only the parts of `resolveTags` that no listener can redo: entry
+ * options and the `_p` packing. Plugin-owned shapes (`_flatMeta`, the legacy
+ * `body` prop, `useHeadSafe` filtering) stay unresolved so the SSR bundle does
+ * not carry a second copy of every plugin's normalization.
+ *
+ * It deliberately does not run the `entries:normalize` hook, because listeners
+ * there hold per-resolve state that a second pass would corrupt.
+ */
+function normalizePendingTags(head: Unhead<any>): { tags: HeadTag[], entries: Map<number, { input: any, resolved: any }> } {
+  const propResolvers = head.resolvedOptions.propResolvers || []
+  const tags: HeadTag[] = []
+  const entries = new Map<number, { input: any, resolved: any }>()
+  for (const entry of head.entries.values()) {
+    const resolved = resolveHeadInput(unwrapEntryInput(entry.input), propResolvers)
+    entries.set(entry._i, { input: entry.input, resolved })
+    let index = 0
+    for (const tag of normalizeEntryToTags(resolved, [])) {
+      if (entry.options)
+        Object.assign(tag, entry.options)
+      // Same packing as `resolveTags`, so a consumer can recover the entry
+      // that registered the tag and report its source location.
+      tag._p = (entry._i << 10) + index++
+      // `normalizeProps` assigns the entry's own object for templateParams
+      // rather than copying it, so this is the one tag an inspector could
+      // mutate into a later render.
+      if (tag.tag === 'templateParams')
+        tag.props = { ...tag.props }
+      tags.push(tag)
+    }
+  }
+  return { tags, entries }
 }
 
 /**
@@ -213,25 +264,224 @@ function applyShellToTemplate(head: Unhead<any>, ssr: SSRHeadPayload, parsed: Re
  * }
  * ```
  */
+const JSON_LD_TYPE_RE = /\bld\+json\b/i
+
+function streamState(head: Unhead<any>) {
+  return (head._stream ||= {})
+}
+
+function isStreamedBodyTag(tagName: string, tag: any, entryPosition?: string): boolean {
+  if (!tag || typeof tag !== 'object')
+    return false
+  if (tagName === 'noscript')
+    return true
+  // An entry position applies when the tag has no position.
+  const position = tag.tagPosition ?? entryPosition
+  if (position === 'bodyClose' || position === 'bodyOpen')
+    return true
+  const type = tag.type ?? tag.props?.type
+  return tagName === 'script' && typeof type === 'string' && JSON_LD_TYPE_RE.test(type)
+}
+
+function unwrapEntryInput(input: any): any {
+  return typeof input === 'function' ? input() : input
+}
+
+function unpackStreamMeta(input: any): any {
+  // The IIFE renders before any client composables can register FlatMetaPlugin.
+  if (!input?._flatMeta)
+    return input
+  const { _flatMeta, meta, ...rest } = input
+  return { ...rest, meta: [...(Array.isArray(meta) ? meta : meta ? [meta] : []), ...unpackMeta(_flatMeta)] }
+}
+
+function rememberShellBodyTags(head: Unhead<any>): void {
+  const state = streamState(head)
+  let seen = state.seen
+  for (const entry of head.entries.values()) {
+    const entryPosition = (entry.options as any)?.tagPosition
+    for (const tag of entry._tags || entry._precomputedTags || []) {
+      if (!isStreamedBodyTag(tag.tag, tag, entryPosition))
+        continue
+      seen ||= state.seen = new Set<string>()
+      const content = tag.textContent || tag.innerHTML
+      if (content)
+        seen.add(String(content))
+      seen.add(tag._d || tag._h || hashTag(tag))
+    }
+  }
+}
+
+function splitStreamedBodyTags(input: any, entryPosition: string | undefined, previousSeen: Set<string> | undefined, seen?: Set<string>): [patch: any, bodyTags: any, seen: Set<string> | undefined] | undefined {
+  if (!input || typeof input !== 'object')
+    return
+
+  let patch: any
+  let bodyTags: any
+  for (const key in input) {
+    const value = input[key]
+    if (!Array.isArray(value))
+      continue
+    let rest: any[] | undefined
+    let carried: any[] | undefined
+    for (let index = 0; index < value.length; index++) {
+      const tag = value[index]
+      if (!isStreamedBodyTag(key, tag, entryPosition)) {
+        rest?.push(tag)
+        continue
+      }
+      rest ||= value.slice(0, index)
+      seen ||= new Set(previousSeen)
+      const normalized = normalizeProps({ tag: key as HeadTag['tag'], props: {} }, tag)
+      const content = hashTag(normalized)
+      // The shell already served this exact tag.
+      if (seen.has(content))
+        continue
+      // The shell owns this slot. Keep updates in the client patch.
+      const slot = dedupeKey(normalized)
+      if (slot && seen.has(slot)) {
+        rest.push(tag)
+        continue
+      }
+      seen.add(content)
+      // The body-open slot already flushed. Use the body-close slot.
+      carried ||= []
+      carried.push({ ...tag, tagPosition: 'bodyClose' })
+    }
+    if (!rest)
+      continue
+    (patch ||= { ...input })[key] = rest.length ? rest : undefined
+    if (carried)
+      (bodyTags ||= {})[key] = carried
+  }
+
+  if (!patch)
+    return
+  // No client patch remains when every tag becomes a streamed body tag.
+  const hasPatch = Object.values(patch).some(value => value !== undefined)
+  return [hasPatch ? patch : undefined, bodyTags, seen]
+}
+
+/**
+ * Renders and clears streamed body tags.
+ *
+ * Manual drivers must write this before `</body>`.
+ * `renderStreamEnd()` includes it for template streams.
+ */
+export function renderStreamBodyTags(head: Unhead<any>): string {
+  const state = streamState(head)
+  const bodyTagInputs = state.bodyTags
+  if (!bodyTagInputs?.length) {
+    return ''
+  }
+
+  // Use the server renderer for normalization, dedupe, and escaping.
+  const restore = new Map(head.entries)
+  head.entries.clear()
+  try {
+    for (const [input, safe] of bodyTagInputs)
+      head.push(input, safe ? { _safe: true } : undefined)
+    const bodyTags = (head.render() as SSRHeadPayload).bodyTags
+    // Clear only after a successful render, so failures can retry.
+    state.bodyTags = undefined
+    return bodyTags
+  }
+  finally {
+    head.entries.clear()
+    for (const [k, v] of restore)
+      head.entries.set(k, v)
+  }
+}
+
+/**
+ * Adds streamed body tags to the closing HTML.
+ *
+ * Manual drivers must write this instead of `parts.end`.
+ *
+ * @example
+ * ```ts
+ * const parts = prepareStreamingTemplate(head, template)
+ * res.write(parts.shell)
+ * // ...stream the app, calling renderSSRHeadSuspenseChunk per boundary
+ * res.end(renderStreamEnd(head, parts))
+ * ```
+ */
+export function renderStreamEnd(head: Unhead<any>, parts: StreamingTemplateParts): string {
+  const bodyTags = renderStreamBodyTags(head)
+  if (!bodyTags)
+    return parts.end
+  const at = parts.bodyTagsAt ?? parts.end.length
+  return parts.end.slice(0, at) + bodyTags + parts.end.slice(at)
+}
+
 export function renderSSRHeadSuspenseChunk(head: Unhead<any>): string {
   if (!head.entries.size)
     return ''
-
   const streamKey = getStreamKey(head)
+  const updates = renderStreamUpdates(head)
+  return updates && `window.${streamKey}.push(${updates})`
+}
+
+// Returns the JSON array of late head updates, or an empty string.
+function renderStreamUpdates(head: Unhead<any>): string {
+  if (!head.entries.size)
+    return ''
+
   const propResolvers = head.resolvedOptions.propResolvers || []
+  let normalizedEntries: Map<number, { input: any, resolved: any }> | undefined
   // Resolve and serialize before clearing so a failure leaves the valid
   // entries intact for the next chunk.
-  let serialized: string
   try {
-    const inputs = Array.from(head.entries.values(), e => resolveHeadInput(e.input, propResolvers))
-    serialized = safeJsonStringify(inputs)
+    // Only pay for normalization when something is listening.
+    if ((head.hooks as any)?._hooks?.['ssr:streamChunk']?.length) {
+      const normalized = normalizePendingTags(head)
+      normalizedEntries = normalized.entries
+      callHook(head, 'ssr:streamChunk', { tags: normalized.tags })
+    }
+    const state = streamState(head)
+    let nextSeen: Set<string> | undefined
+    const inputs: any[] = []
+    let bodyTags: typeof state.bodyTags
+    for (const entry of head.entries.values()) {
+      const normalized = normalizedEntries?.get(entry._i)
+      let input = normalized && normalized.input === entry.input
+        ? normalized.resolved
+        : resolveHeadInput(unwrapEntryInput(entry.input), propResolvers)
+      // Streamed patches are replayed without the server head's plugins.
+      const options = entry.options
+      const safe = options?._safe
+      if (safe) {
+        input = head.plugins.get('safe')?._filterStreamInput?.(input)
+        if (!input)
+          continue
+      }
+      input = unpackStreamMeta(input)
+      const split = state.writesBodyTags && splitStreamedBodyTags(input, options?.tagPosition, state.seen, nextSeen)
+      if (!split) {
+        inputs.push(safe ? { ...input, _safe: true } : input)
+        continue
+      }
+      const [patch, buffered, seen] = split
+      nextSeen = seen
+      if (patch)
+        inputs.push(safe ? { ...patch, _safe: true } : patch)
+      if (buffered)
+        (bodyTags ||= []).push([buffered, safe])
+    }
+    const serialized = safeJsonStringify(inputs)
+    if (nextSeen)
+      state.seen = nextSeen
+    if (bodyTags)
+      (state.bodyTags ||= []).push(...bodyTags)
+    head.entries.clear()
+    return inputs.length ? serialized : ''
   }
   catch (error) {
     // Drop only entries that cannot resolve or serialize. Keeping one would
     // poison every subsequent chunk render with the same error.
     for (const [key, entry] of head.entries) {
       try {
-        safeJsonStringify(resolveHeadInput(entry.input, propResolvers))
+        safeJsonStringify(unpackStreamMeta(resolveHeadInput(unwrapEntryInput(entry.input), propResolvers)))
       }
       catch {
         head.entries.delete(key)
@@ -239,8 +489,6 @@ export function renderSSRHeadSuspenseChunk(head: Unhead<any>): string {
     }
     throw error
   }
-  head.entries.clear()
-  return `window.${streamKey}.push(${serialized})`
 }
 
 /**
@@ -251,6 +499,12 @@ function safeJsonStringify(obj: any): string {
     .replace(LT_RE, '\\u003c')
     .replace(GT_RE, '\\u003e')
     .replace(AMP_RE, '\\u0026')
+}
+
+// Encode JSON for a template literal with no quote characters. A patch can land
+// inside an app attribute value, and a quote there would end the value.
+function quoteFree(json: string): string {
+  return json.replace(BACKSLASH_RE, '\\\\').replace(QUOTE_RE, quote => `\\x${quote.charCodeAt(0).toString(16)}`)
 }
 
 /**
@@ -269,9 +523,10 @@ function safeJsonStringify(obj: any): string {
  * @param template - Full HTML template (string or `prepareTemplate()` result)
  * @param preRenderedState - Optional pre-rendered head payload to use for the shell
  * @param options - Optional streaming hooks
- * @param options.flushChunk - Returns extra HTML to emit after each app
- * chunk and once before the closing HTML (used by framework packages to
- * interleave head-update scripts)
+ * @param options.flushChunk - Returns extra HTML to emit after an app chunk
+ * that ends with `>` outside script content, and once before the closing HTML.
+ * A chunk can still end inside an attribute value or a comment, so the output
+ * must contain no quotes.
  * @returns A new ReadableStream with shell and closing HTML included
  *
  * @example
@@ -288,10 +543,30 @@ export function wrapStream(
   preRenderedState?: SSRHeadPayload,
   options?: { flushChunk?: () => string },
 ): ReadableStream<Uint8Array> {
-  const flushChunk = options?.flushChunk
+  // `renderStreamEnd()` writes streamed body tags.
+  // Manual drivers opt in with `writesBodyTags`.
+  streamState(head).writesBodyTags = true
+  // Preserve late entries when no custom chunk renderer exists.
+  const flushChunk = options?.flushChunk ?? (() => {
+    let updates: string
+    try {
+      updates = renderStreamUpdates(head)
+    }
+    catch {
+      // The response already started. Skip this patch.
+      return ''
+    }
+    if (!updates)
+      return ''
+    const key = getStreamKey(head)
+    // A template with no `</head>` never received the bootstrap script.
+    return `<script${unquotedNonce(head._stream?.nonce)}>window.${key}&&(window.${key}.push(JSON.parse(\`${quoteFree(updates)}\`)));document.currentScript.remove()</script>`
+  })
   const enc = encoder ??= new TextEncoder()
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
-  let end = ''
+  let parts: StreamingTemplateParts | undefined
+  const decoder = new TextDecoder()
+  const atBoundary = createPatchBoundary()
 
   return new ReadableStream<Uint8Array>({
     // Async so a failure here rejects into an errored stream instead of
@@ -301,17 +576,17 @@ export function wrapStream(
     // for retry.
     async start(controller) {
       const activeReader = stream.getReader()
-      let parts: StreamingTemplateParts
+      let prepared: StreamingTemplateParts
       try {
-        parts = prepareStreamingTemplate(head, template, preRenderedState)
+        prepared = prepareStreamingTemplate(head, template, preRenderedState)
       }
       catch (error) {
         activeReader.releaseLock()
         throw error
       }
       reader = activeReader
-      end = parts.end
-      controller.enqueue(enc.encode(parts.shell))
+      parts = prepared
+      controller.enqueue(enc.encode(prepared.shell))
     },
     // Read at most one upstream chunk per downstream request so backpressure
     // propagates instead of eagerly draining the app stream.
@@ -319,32 +594,45 @@ export function wrapStream(
       const activeReader = reader
       if (!activeReader)
         return
-      const result = await activeReader.read().then(
-        value => ({ ok: true as const, value }),
-        (error: unknown) => ({ ok: false as const, error }),
-      )
-      // cancel() won the race mid-read; it owns the reader teardown and the
-      // cancelled controller must not be touched.
-      if (activeReader !== reader)
-        return
-      if (!result.ok) {
+      let result: ReadableStreamReadResult<Uint8Array>
+      try {
+        // Keep one microtask before flushing so queued head updates can run.
+        result = await activeReader.read().then()
+      }
+      catch (error) {
+        if (activeReader !== reader)
+          return
         reader = undefined
         activeReader.releaseLock()
-        controller.error(result.error)
+        controller.error(error)
         return
       }
-      if (result.value.done) {
+      // Cancel owns teardown once it clears the current reader.
+      if (activeReader !== reader)
+        return
+      if (result.done) {
         reader = undefined
         activeReader.releaseLock()
-        const extra = flushChunk?.()
-        if (extra)
-          controller.enqueue(enc.encode(extra))
-        if (end)
-          controller.enqueue(enc.encode(end))
+        // Late output inside an unclosed app script would end that script early.
+        if (atBoundary(decoder.decode())) {
+          const extra = flushChunk?.()
+          if (extra)
+            controller.enqueue(enc.encode(extra))
+          const closing = parts ? renderStreamEnd(head, parts) : ''
+          if (closing)
+            controller.enqueue(enc.encode(closing))
+        }
+        else if (parts) {
+          controller.enqueue(enc.encode(parts.end))
+        }
         controller.close()
         return
       }
-      controller.enqueue(result.value.value)
+      controller.enqueue(result.value)
+      // A patch inside an app script would end it early, and one inside text would
+      // show. A chunk that ends with `>` cannot split a UTF-8 character.
+      if (!atBoundary(decoder.decode(result.value, { stream: true })) || result.value.at(-1) !== 0x3E)
+        return
       const extra = flushChunk?.()
       if (extra)
         controller.enqueue(enc.encode(extra))
@@ -381,6 +669,10 @@ export interface StreamingTemplateParts {
    * Write this after streaming app content completes.
    */
   end: string
+  /**
+   * Offset for streamed body tags within `end`.
+   */
+  bodyTagsAt?: number
 }
 
 interface StreamingTemplateLayout {
@@ -390,72 +682,20 @@ interface StreamingTemplateLayout {
 }
 
 function createStreamingTemplateLayout(parsed: PreparedHtmlTemplateWithIndexes): StreamingTemplateLayout | undefined {
-  const html = parsed.html
-  const bodyEnd = parsed.indexes.bodyTagEnd
-  const bodyCloseStart = parsed.indexes.bodyCloseTagStart
-  if (bodyEnd < 0 || bodyCloseStart < 0)
+  const { html, indexes, bodyOutlet } = parsed
+  const { bodyTagEnd, bodyCloseTagStart } = indexes
+  if (bodyTagEnd < 0 || bodyCloseTagStart < bodyTagEnd)
     return
 
-  const bodyInterior = html.substring(bodyEnd, bodyCloseStart)
-  // Prefer splitting at a Vite-style SSR outlet marker so the streamed app
-  // content lands inside the container (e.g. `<div id="app">`) that the
-  // client mounts onto. Falls back to splitting at the <body> tag, which
-  // preserves any static body interior after the stream.
-  const markerMatch = bodyInterior.match(SSR_OUTLET_RE)
-
-  let beforeStream: string
-  let afterStream: string
-  if (markerMatch) {
-    beforeStream = bodyInterior.substring(0, markerMatch.index!)
-    afterStream = bodyInterior.substring(markerMatch.index! + markerMatch[0].length)
-  }
-  else {
-    beforeStream = ''
-    afterStream = bodyInterior
-  }
-
-  const shellPart = html.substring(0, bodyEnd) + beforeStream
-  const endPart = html.substring(bodyCloseStart)
-
-  // Derive the indexes that parsing the synthetic shell would produce without
-  // re-scanning the template. When `bodyCloseStart >= bodyEnd` (any sane
-  // template), `shellPart` is a prefix of `html`, so a first
-  // occurrence that fits entirely inside it carries over unchanged.
-  let shellTemplate: PreparedHtmlTemplateWithIndexes
-  if (bodyCloseStart >= bodyEnd) {
-    const shellLen = shellPart.length
-    const { htmlTagStart, headTagEnd, bodyTagStart } = parsed.indexes
-    const shellHtmlTagStart = (htmlTagStart >= 0 && htmlTagStart + 5 <= shellLen) ? htmlTagStart : -1
-    let shellHtmlTagEnd = -1
-    if (shellHtmlTagStart >= 0) {
-      const gt = shellPart.indexOf('>', shellHtmlTagStart)
-      // No '>' before the suffix: the first one is the '>' closing '</body>'.
-      shellHtmlTagEnd = gt >= 0 ? gt + 1 : shellLen + 7
-    }
-    shellTemplate = {
-      html: `${shellPart}</body></html>`,
-      input: parsed.input,
-      indexes: {
-        htmlTagStart: shellHtmlTagStart,
-        htmlTagEnd: shellHtmlTagEnd,
-        headTagEnd: (headTagEnd >= 0 && headTagEnd + 7 <= shellLen) ? headTagEnd : -1,
-        // <body> is always fully inside the prefix in this branch.
-        bodyTagStart,
-        bodyTagEnd: bodyEnd,
-        bodyCloseTagStart: (bodyCloseStart + 7 <= shellLen) ? bodyCloseStart : shellLen,
-      },
-    }
-  }
-  else {
-    // Degenerate template ('</body>' before '<body>'): `substring` swapped
-    // its arguments so `shellPart` is not a prefix of `html`.
-    shellTemplate = parseHtmlForIndexes(`${shellPart}</body></html>`)
-  }
-
+  // The shell is a prefix of the original document, so its offsets still match.
   return {
-    shellTemplate,
-    endBeforeBodyTags: afterStream,
-    endAfterBodyTags: endPart,
+    shellTemplate: {
+      html: html.slice(0, bodyOutlet?.start ?? bodyTagEnd),
+      input: parsed.input,
+      indexes: { ...indexes, bodyCloseTagStart: -1 },
+    },
+    endBeforeBodyTags: html.slice(bodyOutlet?.end ?? bodyTagEnd, bodyCloseTagStart),
+    endAfterBodyTags: html.slice(bodyCloseTagStart),
   }
 }
 
@@ -490,6 +730,8 @@ function getPreparedStreamingLayout(template: PreparedTemplate): StreamingTempla
  * @param head - The Unhead instance
  * @param template - Full HTML template (string or `prepareTemplate()` result)
  * @returns Object with `shell` (before app) and `end` (after app) parts
+ * @throws If the template has no verified split or safe ending. Templates may
+ * omit optional closing tags if the rest of the markup can be read.
  *
  * @example
  * ```ts
@@ -504,29 +746,31 @@ export function prepareStreamingTemplate(
   template: string | PreparedTemplate,
   preRenderedState?: SSRHeadPayload,
 ): StreamingTemplateParts {
-  const ssr = preRenderedState ?? head.render() as SSRHeadPayload
-
   const parsed = typeof template === 'string' ? parseHtmlForIndexes(template) : template
   const layout = typeof template === 'string'
     ? createStreamingTemplateLayout(parsed)
     : getPreparedStreamingLayout(template)
+  if (!layout && !parsed.canAppendAtEnd)
+    throw new Error('Cannot stream an incomplete or unsupported HTML template.')
 
+  const ssr = preRenderedState ?? head.render() as SSRHeadPayload
   let parts: StreamingTemplateParts
   if (layout) {
     const shell = applyHeadToHtml(layout.shellTemplate, {
       htmlAttrs: ssr.htmlAttrs,
-      headTags: createBootstrapScript(getStreamKey(head)) + ssr.headTags,
+      headTags: createBootstrapScript(getStreamKey(head), head._stream?.nonce) + ssr.headTags,
       bodyAttrs: ssr.bodyAttrs,
+      bodyTagsOpen: ssr.bodyTagsOpen,
       bodyTags: '',
-    }).replace('</body></html>', '')
+    })
 
     parts = {
       shell,
       end: layout.endBeforeBodyTags + ssr.bodyTags + layout.endAfterBodyTags,
+      bodyTagsAt: layout.endBeforeBodyTags.length,
     }
   }
   else {
-    // Can't split, return full template as shell
     parts = {
       shell: applyShellToTemplate(head, ssr, parsed),
       end: '',
@@ -536,11 +780,14 @@ export function prepareStreamingTemplate(
   // Only clear entries once the shell/end parts have been successfully
   // produced so a template failure leaves them intact for retry.
   if (!preRenderedState) {
+    // A supplied payload means all current entries belong to the stream.
+    rememberShellBodyTags(head)
     head.entries.clear()
   }
+  streamState(head).shellRendered = true
   return parts
 }
 
 export { prepareTemplate } from '../parser'
 export type { PreparedTemplate } from '../parser'
-export type { CreateStreamableServerHeadOptions, SSRHeadPayload, Unhead } from '../types'
+export type { CreateStreamableServerHeadOptions, HeadTag, SSRHeadPayload, Unhead } from '../types'

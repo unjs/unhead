@@ -63,6 +63,8 @@ export function resolveParser(load: ParserLoader): ParserResolution {
 
 const require = createRequire(import.meta.url)
 let cachedParser: ParserResolutionSuccess | undefined
+let rawTransferParser: { parseSync: ParseSync } | undefined
+let rawTransferChecked = false
 
 function loadParser(id: ParserId): ParserLoadResult {
   try {
@@ -73,23 +75,72 @@ function loadParser(id: ParserId): ParserLoadResult {
   }
 }
 
-function getParser(): ParserResolutionSuccess {
-  if (cachedParser)
-    return cachedParser
-
-  const resolution = resolveParser(loadParser)
+export function resolveParserOrThrow(load: ParserLoader): ParserResolutionSuccess {
+  const resolution = resolveParser(load)
   if (resolution._tag === 'missing') {
     throw Object.assign(
       new Error(
-        'Unhead could not load a parser for its build transforms. Reinstall @unhead/bundler to restore its oxc-parser dependency.',
+        'Unhead build transforms require a parser. Rolldown is detected automatically. If Rolldown is unavailable, install oxc-parser as a development dependency.',
         { cause: new AggregateError(resolution.failures.map(failure => failure.cause), 'Parser resolution failed') },
       ),
       { _tag: 'MissingParserError' as const },
     )
   }
 
-  cachedParser = resolution
   return resolution
+}
+
+function getParser(): ParserResolutionSuccess {
+  cachedParser ||= resolveParserOrThrow(loadParser)
+  return cachedParser
+}
+
+export function resolveRawTransferParser(load: ParserLoader): { parseSync: ParseSync } | undefined {
+  const loaded = load('oxc-parser')
+  if (loaded._tag === 'error')
+    return undefined
+
+  const mod = loaded.module as { parseSync?: unknown, rawTransferSupported?: unknown }
+  if (typeof mod.rawTransferSupported !== 'function' || !mod.rawTransferSupported() || typeof mod.parseSync !== 'function')
+    return undefined
+
+  const parseSync = mod.parseSync as ParseSync
+  return {
+    parseSync: (filename: string, sourceText: string, parseOptions: any) =>
+      parseSync(filename, sourceText, { ...parseOptions, experimentalRawTransfer: true }),
+  }
+}
+
+function getRawTransferParser(load: ParserLoader = loadParser): { parseSync: ParseSync } | undefined {
+  if (!rawTransferChecked) {
+    rawTransferChecked = true
+    rawTransferParser = resolveRawTransferParser(load)
+  }
+  return rawTransferParser
+}
+
+function disableRawTransfer(): void {
+  rawTransferChecked = true
+  rawTransferParser = undefined
+}
+
+function isRawTransferAllocationError(error: unknown): error is RangeError {
+  return error instanceof RangeError && error.message === 'Array buffer allocation failed'
+}
+
+function withRawTransferFallback(parseSync: ParseSync): ParseSync {
+  return (filename: string, sourceText: string, parseOptions: any) => {
+    try {
+      return parseSync(filename, sourceText, parseOptions)
+    }
+    catch (error) {
+      if (isRawTransferAllocationError(error)) {
+        disableRawTransfer()
+        return getParser().parseSync(filename, sourceText, parseOptions)
+      }
+      throw error
+    }
+  }
 }
 
 export function isMissingParserError(error: unknown): error is MissingParserError {
@@ -98,9 +149,14 @@ export function isMissingParserError(error: unknown): error is MissingParserErro
     && error._tag === 'MissingParserError'
 }
 
-export function parseAndWalkSource(code: string, id: string, options: ParseAndWalkOptions): ReturnType<typeof parseAndWalk> {
+export function parseAndWalkSource(code: string, id: string, options: ParseAndWalkOptions, load: ParserLoader = loadParser): ReturnType<typeof parseAndWalk> {
+  const rawTransferParser = getRawTransferParser(load)
+  const parseSync = rawTransferParser
+    ? withRawTransferFallback(rawTransferParser.parseSync)
+    : getParser().parseSync
+
   return parseAndWalk(code, id, {
     ...options,
-    parseSync: getParser().parseSync,
+    parseSync,
   })
 }
