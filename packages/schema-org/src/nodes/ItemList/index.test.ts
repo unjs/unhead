@@ -135,4 +135,18 @@ describe('defineItemList', () => {
       expect(list.itemListElement.map((item: any) => item.position)).toEqual(expected)
     })
   })
+
+  it('does not reuse a position given as a numeric string', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineItemList({
+        itemListElement: [
+          { name: 'First' },
+          { name: 'Second', position: '2' as unknown as number },
+          { name: 'Third' },
+        ],
+      })])
+      const list = injectSchemaOrg(head).find((n: any) => n['@type'] === 'ItemList') as any
+      expect(list.itemListElement.map((item: any) => item.position)).toEqual([1, '2', 3])
+    })
+  })
 })

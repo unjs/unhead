@@ -15,7 +15,8 @@ export function resolveListItems(input: NodeRelations<ListItem>, ctx: SchemaOrgG
       items.push(node)
     },
   })
-  const used = new Set(items.map(item => item.position))
+  // positions from untyped data can be numeric strings
+  const used = new Set(items.map(item => Number(item.position)))
   let position = 1
   for (const item of items) {
     if (item.position !== undefined)
