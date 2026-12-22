@@ -68,7 +68,7 @@ Google requires both `name` and `address` for a LocalBusiness rich result. The U
 
 - **openingHoursSpecification**  `NodeRelations<OpeningHoursSpecification>`: [OpeningHoursSpecification](https://schema.org/OpeningHoursSpecification)
 
-  The specification for when the business is open.
+  The specification for when the business is open. Each entry requires `opens` and `closes`. For open all day, use `00:00` and `23:59`. For closed all day, use `00:00` for both.
 
 - **paymentAccepted** `string`
 
@@ -144,7 +144,7 @@ defineLocalBusiness({
 
 See [Global Resolves](/docs/schema-org/guides/get-started/overview#how-does-schemaorg-get-page-data) for full context.
 
-- for the primary identity, a string `logo` creates a root ImageObject with the `#logo` ID and a compact Organization node with the absolute logo URL
+- for the primary identity, a string `logo` creates a root ImageObject with the `#logo` ID, referenced by the identity
 
 - `@type` resolve: `Dentist` -> `['Organization', 'LocalBusiness', 'Dentist']`
 

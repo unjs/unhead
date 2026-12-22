@@ -70,13 +70,47 @@ export interface ValidatePluginOptions {
 }
 
 const TEMPLATE_PARAM_RE = /%\w+(?:\.\w+)?%/
+// Mirrors the token syntax TemplateParamsPlugin substitutes (`%siteName`,
+// `%site.name`); a trailing `%` is not part of the syntax.
+const TEMPLATE_PARAM_TOKEN_RE = /%\w+(?:\.\w+)?/
+// Matches valid UTF-8 percent-encoded sequences (RFC 3629 / RFC 3986):
+// 1-byte ASCII (%00-%7F) and 2/3/4-byte UTF-8 sequences (e.g. %C3%A9, %E2%80%94, %F0%9F%98%80).
+// Non-ASCII hex prefixes without valid continuation bytes (e.g. %de in `%description%`) stay intact.
+const PERCENT_ENCODED_RE = /%(?:[0-7][0-9a-f]|(?:c[2-9a-f]|d[0-9a-f])%[89ab][0-9a-f]|(?:e0%[ab][0-9a-f]|e[1-9abcef]%[89ab][0-9a-f]|ed%[89][0-9a-f])%[89ab][0-9a-f]|(?:f0%[9ab][0-9a-f]|f[1-3]%[89ab][0-9a-f]|f4%8[0-9a-f])(?:%[89ab][0-9a-f]){2})/gi
 const AT_PREFIX_RE = /^at\s+/
+// Data blocks, import maps, and speculation rules must stay inline.
+const JAVASCRIPT_TYPES = new Set([
+  'application/ecmascript',
+  'application/javascript',
+  'application/x-ecmascript',
+  'application/x-javascript',
+  'text/ecmascript',
+  'text/javascript',
+  'text/javascript1.0',
+  'text/javascript1.1',
+  'text/javascript1.2',
+  'text/javascript1.3',
+  'text/javascript1.4',
+  'text/javascript1.5',
+  'text/jscript',
+  'text/livescript',
+  'text/x-ecmascript',
+  'text/x-javascript',
+])
 const SLACK_TWITTER_META_NAMES = new Set([
   'twitter:data1',
   'twitter:data2',
   'twitter:label1',
   'twitter:label2',
 ])
+
+function isExecutableScript(type: unknown): boolean {
+  const value = typeof type === 'boolean' ? '' : String(type ?? '')
+  if (!value)
+    return true
+  const normalized = value.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '').toLowerCase()
+  return normalized === 'module' || JAVASCRIPT_TYPES.has(normalized)
+}
 
 /**
  * Per-rule severity used by the runtime ValidatePlugin path that runs through
@@ -108,6 +142,20 @@ const PREDICATE_SEVERITY: Record<string, 'warn' | 'info'> = {
 
 function isAbsoluteUrl(url: string): boolean {
   return url.startsWith('http://') || url.startsWith('https://')
+}
+
+function stripPercentEncoded(value: string): string {
+  return value.includes('%') ? value.replace(PERCENT_ENCODED_RE, ' ') : value
+}
+
+function hasUnresolvedTemplateParam(value: string): boolean {
+  return value.includes('%') && TEMPLATE_PARAM_RE.test(stripPercentEncoded(value))
+}
+
+function findTemplateParamToken(value: string): string | undefined {
+  if (!value.includes('%'))
+    return undefined
+  return TEMPLATE_PARAM_TOKEN_RE.exec(stripPercentEncoded(value))?.[0]
 }
 
 function extractOrigin(url: string): string | undefined {
@@ -179,7 +227,6 @@ function createInputShapeObserver(): {
     }
     return value
   }
-  resolver._static = true
 
   return {
     resolver,
@@ -235,7 +282,7 @@ function* expandPendingTag(tag: HeadTag): Generator<HeadTag> {
 
 function isHiddenFromBots(tag: HeadTag, writesBodyTags: boolean): boolean {
   const props = tag.props
-  // Served JSON-LD remains visible as Streamed Body Tags.
+  // Served JSON-LD remains visible as streamed body tags.
   if (tag.tag === 'script')
     return !writesBodyTags && JSON_LD_TYPE_RE.test(String(props.type || ''))
   // Other reported tags only carry meaning from the head.
@@ -276,6 +323,7 @@ export function ValidatePlugin(options: ValidatePluginOptions = {}) {
   const root = options.root
   const only = options.only && new Set<string>(options.only)
   const pluginKey = options.key || 'validate'
+  const { minLength: inlineKeyMinLength } = resolveOptions(ruleConfig, 'large-inline-content-without-key', { minLength: 32_768 })
 
   function severityFor(id: ValidationRuleId, fallback: RuleSeverity): RuleSeverity {
     if (only && !only.has(id))
@@ -295,7 +343,7 @@ export function ValidatePlugin(options: ValidatePluginOptions = {}) {
       inputShapeObserver.resolver,
     ]
     const hooks = head.hooks as any
-    if (hooks) {
+    if (hooks?.callHook) {
       const _callHook = hooks.callHook.bind(hooks)
       let warnedAsyncHook = false
       hooks.callHook = (name: string, ...args: any[]) => {
@@ -385,7 +433,7 @@ export function ValidatePlugin(options: ValidatePluginOptions = {}) {
         'tags:afterResolve': ({ tags }) => {
           const rules: HeadValidationRule[] = []
 
-          function report(id: ValidationRuleId, message: string, defaultSeverity: 'warn' | 'info', tag?: HeadTag, inputEntryIndex?: number) {
+          function report(id: ValidationRuleId, message: string, defaultSeverity: RuleSeverity, tag?: HeadTag, inputEntryIndex?: number) {
             const severity = severityFor(id, defaultSeverity)
             if (severity === 'off')
               return
@@ -483,7 +531,7 @@ export function ValidatePlugin(options: ValidatePluginOptions = {}) {
 
             if (tag.tag === 'meta' && metaKey) {
               const content = String(props.content ?? '')
-              if (content && TEMPLATE_PARAM_RE.test(content))
+              if (content && hasUnresolvedTemplateParam(content))
                 report('unresolved-template-param', `Unresolved template param in ${metaKey}: "${content}".`, 'warn', tag)
             }
 
@@ -497,7 +545,7 @@ export function ValidatePlugin(options: ValidatePluginOptions = {}) {
                   report(diag.ruleId as ValidationRuleId, diag.message, 'warn', tag)
               }
               const text = String(tag.textContent ?? '')
-              if (TEMPLATE_PARAM_RE.test(text))
+              if (hasUnresolvedTemplateParam(text))
                 report('unresolved-template-param', `Unresolved template param in title: "${text}".`, 'warn', tag)
               if (!text.trim())
                 report('empty-title', `Title tag is empty. If using titleTemplate, ensure it produces output.`, 'warn', tag)
@@ -512,28 +560,25 @@ export function ValidatePlugin(options: ValidatePluginOptions = {}) {
             // === Performance Hints ===
             // Inspired by webperf-snippets (https://webperf-snippets.nucliweb.net/)
 
-            // Preload + fetchpriority="low" without a matching low-priority script is contradictory
-            // Note: preload + fetchpriority="low" is a valid warmup pattern (used by useScript)
-            // to hint the browser to start fetching early at low priority
+            // Early discovery and fetch priority are independent. Keep this heuristic opt-in.
             if (tag.tag === 'link' && props.rel === 'preload' && props.fetchpriority === 'low' && props.as !== 'script')
-              report('preload-fetchpriority-conflict', `Preload with fetchpriority="low" is contradictory — preload signals critical, low priority contradicts that.`, 'warn', tag)
+              report('preload-fetchpriority-conflict', `This preload uses fetchpriority="low". Check whether the resource needs a higher priority.`, 'off', tag)
 
-            // Inline style size check (14KB critical CSS budget)
-            if (tag.tag === 'style' && (tag.innerHTML || tag.textContent)) {
-              const content = tag.innerHTML || tag.textContent || ''
+            const content = tag.innerHTML || tag.textContent
+            if (content && (tag.tag === 'style' || (tag.tag === 'script' && !props.src && isExecutableScript(props.type)))) {
               const sizeKB = new TextEncoder().encode(content).byteLength / 1024
-              const { maxKB: styleMaxKB } = resolveOptions(ruleConfig, 'inline-style-size', { maxKB: 14 })
-              if (sizeKB > styleMaxKB)
-                report('inline-style-size', `Inline <style> is ${sizeKB.toFixed(1)}KB — exceeds ${styleMaxKB}KB critical CSS budget. Consider moving to an external stylesheet for cacheability.`, 'info', tag)
-            }
-
-            // Inline script size check (2KB threshold)
-            if (tag.tag === 'script' && !props.src && (tag.innerHTML || tag.textContent)) {
-              const content = tag.innerHTML || tag.textContent || ''
-              const sizeKB = new TextEncoder().encode(content).byteLength / 1024
-              const { maxKB: scriptMaxKB } = resolveOptions(ruleConfig, 'inline-script-size', { maxKB: 2 })
-              if (sizeKB > scriptMaxKB)
-                report('inline-script-size', `Inline <script> is ${sizeKB.toFixed(1)}KB — consider moving to an external file for cacheability.`, 'info', tag)
+              if (tag.tag === 'style') {
+                const { maxKB: styleMaxKB } = resolveOptions(ruleConfig, 'inline-style-size', { maxKB: 14 })
+                if (sizeKB > styleMaxKB)
+                  report('inline-style-size', `Inline <style> is ${sizeKB.toFixed(1)}KB — exceeds ${styleMaxKB}KB critical CSS budget. Consider moving to an external stylesheet for cacheability.`, 'info', tag)
+              }
+              else {
+                const { maxKB: scriptMaxKB } = resolveOptions(ruleConfig, 'inline-script-size', { maxKB: 2 })
+                if (sizeKB > scriptMaxKB)
+                  report('inline-script-size', `Inline <script> is ${sizeKB.toFixed(1)}KB — consider moving to an external file for cacheability.`, 'info', tag)
+              }
+              if (content.length >= inlineKeyMinLength && !tag.key && !props.id)
+                report('large-inline-content-without-key', `Large inline <${tag.tag}> has no key or ID. If it represents one logical tag, add a stable key. This skips the body read during hydration lookup.`, 'info', tag)
             }
           }
 
@@ -601,7 +646,7 @@ export function ValidatePlugin(options: ValidatePluginOptions = {}) {
               report('redundant-dns-prefetch', `dns-prefetch for "${tag.props.href}" is redundant — preconnect already includes DNS resolution.`, 'info', tag)
           }
 
-          // Preload + async/defer script conflict (priority escalation anti-pattern)
+          // Preloading deferred application entries is valid. Keep priority advice opt-in.
           // Skip when the preload has fetchpriority="low" as this is a valid warmup pattern (used by useScript)
           const preloadScriptHrefs = new Map<string, HeadTag>()
           for (const tag of tags) {
@@ -613,7 +658,7 @@ export function ValidatePlugin(options: ValidatePluginOptions = {}) {
               const preloadTag = preloadScriptHrefs.get(tag.props.src)
               if (preloadTag) {
                 const attr = tag.props.async ? 'async' : 'defer'
-                report('preload-async-defer-conflict', `Script "${tag.props.src}" is preloaded but has "${attr}" — preload escalates priority, defeating the purpose of ${attr}. Remove the preload or add fetchpriority="low" to the script.`, 'warn', preloadTag)
+                report('preload-async-defer-conflict', `Script "${tag.props.src}" is preloaded with "${attr}". Check whether early fetching is intentional.`, 'off', preloadTag)
               }
             }
           }
@@ -634,8 +679,25 @@ export function ValidatePlugin(options: ValidatePluginOptions = {}) {
           // Missing TemplateParamsPlugin (silent breakage — %params appear literally)
           if (!head.plugins.has('template-params')) {
             const tpTag = tags.find((t: HeadTag) => t.tag === 'templateParams')
-            if (tpTag)
+            if (tpTag) {
               report('missing-template-params-plugin', `templateParams are set but TemplateParamsPlugin is not registered. In v3, this plugin is opt-in. Add it to createHead({ plugins: [TemplateParamsPlugin] }).`, 'warn', tpTag)
+            }
+            else {
+              for (const t of tags) {
+                const raw = t.tag === 'title' || t.tag === 'titleTemplate'
+                  ? t.textContent
+                  : t.tag === 'meta'
+                    ? t.props.content
+                    : undefined
+                if (raw == null)
+                  continue
+                const token = findTemplateParamToken(String(raw))
+                if (token) {
+                  report('missing-template-params-plugin', `A template param "${token}" is used but TemplateParamsPlugin is not registered, so it renders literally. In v3, this plugin is opt-in. Add it to createHead({ plugins: [TemplateParamsPlugin] }).`, 'warn', t)
+                  break
+                }
+              }
+            }
           }
 
           // Missing AliasSortingPlugin (silent breakage — before:/after: priorities ignored)

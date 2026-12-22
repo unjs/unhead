@@ -60,11 +60,7 @@ describe('defineArticle', () => {
       const article = await findNode<Article>(head, '#article')
       expect(article?.headline).toEqual('Article headline')
       expect(article?.description).toEqual('my article description')
-      expect(article?.image).toMatchInlineSnapshot(`
-        {
-          "@id": "https://example.com/#/schema/image/1",
-        }
-      `)
+      expect(article?.image).toEqual({ '@id': 'https://example.com/test#/schema/image/1' })
       //
       // expect(client.graphNodes.length).toEqual(2)
       expect(client).toMatchInlineSnapshot(`
@@ -77,13 +73,13 @@ describe('defineArticle', () => {
             "description": "my article description",
             "headline": "Article headline",
             "image": {
-              "@id": "https://example.com/#/schema/image/1",
+              "@id": "https://example.com/test#/schema/image/1",
             },
             "inLanguage": "en-AU",
             "thumbnailUrl": "https://example.com/image.png",
           },
           {
-            "@id": "https://example.com/#/schema/image/1",
+            "@id": "https://example.com/test#/schema/image/1",
             "@type": "ImageObject",
             "contentUrl": "https://example.com/image.png",
             "inLanguage": "en-AU",
@@ -448,7 +444,7 @@ describe('defineArticle', () => {
           "datePublished": "2022-04-06T08:00:51+00:00",
           "headline": "The pecan tree &#8220;Carya illinoinensis&#8221;",
           "image": {
-            "@id": "https://kootingalpecancompany.com/#/schema/image/1",
+            "@id": "https://kootingalpecancompany.com/pecan-tree-kootingal#/schema/image/1",
           },
           "inLanguage": "en-US",
           "isPartOf": {
@@ -477,6 +473,30 @@ describe('defineArticle', () => {
       path: '/pecan-tree-kootingal',
       title: 'The pecan tree &#8220;Carya illinoinensis&#8221;',
       image: 'https://res.cloudinary.com/kootingalpecancompany/images/w_1920,h_2560/f_auto,q_auto/v1648723707/IMG_0446/IMG_0446.jpg?_i=AA',
+    })
+  })
+
+  it('keeps a long headline that has no spaces', async () => {
+    const headline = '東'.repeat(120)
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineArticle({ ...defaultArticleInput, headline })])
+      const article = (await injectSchemaOrg(head)).find((n: any) => n['@type'] === 'Article')
+      expect(article!.headline).toBe(headline)
+    })
+  })
+
+  it('resolves inline schema.org comments', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineArticle({
+        ...defaultArticleInput,
+        comment: [{ text: 'Nice post', author: { name: 'Ada' }, datePublished: mockDate }],
+      })])
+      const article = (await injectSchemaOrg(head)).find((n: any) => n['@type'] === 'Article')
+      expect(article!.comment).toMatchObject({
+        '@type': 'Comment',
+        'text': 'Nice post',
+        'datePublished': '2021-11-10T10:10:10.000Z',
+      })
     })
   })
 })

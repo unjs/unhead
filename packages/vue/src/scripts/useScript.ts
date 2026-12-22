@@ -4,11 +4,12 @@ import type {
   GenericScript,
   HeadEntryOptions,
   SchemaAugmentations,
+  Unhead,
 } from 'unhead/types'
 import type { Ref, WatchHandle } from 'vue'
-import type { ResolvableProperties, VueHeadClient } from '../types'
+import type { ResolvableProperties } from '../types'
 import { useScript as _useScript } from 'unhead/scripts'
-import { getCurrentInstance, isRef, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { getCurrentInstance, getCurrentScope, isRef, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { injectHead } from '../install'
 
 export type * from 'unhead/scripts'
@@ -38,7 +39,7 @@ export interface UseScriptOptions<T extends Record<symbol | string, any> = Recor
   /**
    * Unhead instance.
    */
-  head?: VueHeadClient<any>
+  head?: Unhead<any>
 }
 
 export type UseScriptLoaderOptions<T extends Record<symbol | string, any>> = Omit<UseScriptOptions<T>, 'resolve' | 'use'> & {
@@ -70,9 +71,11 @@ export function useScript<T extends Record<symbol | string, any> = Record<symbol
   const options = { ..._options } as UseScriptOptions<T> | UseScriptLoaderOptions<T>
   const head = options?.head || injectHead()
   options.head = head
-  const scope = getCurrentInstance()
-  options.eventContext = scope
-  if (scope && typeof options.trigger === 'undefined') {
+  const vm = getCurrentInstance()
+  // Vapor components own effect scopes without exposing a VDOM instance.
+  const scope = getCurrentScope()
+  options.eventContext = vm
+  if (vm && typeof options.trigger === 'undefined') {
     options.trigger = onMounted
   }
   else if (isRef(options.trigger) || (typeof options.trigger === 'function' && options.trigger.length === 0)) {
@@ -97,20 +100,45 @@ export function useScript<T extends Record<symbol | string, any> = Record<symbol
   }
   // we may be re-using an existing script
   // sync the status, need to register before useScript
+  const hooks = head.hooks ??= (() => {
+    const _hooks: Record<string, ((...args: any[]) => any)[]> = {}
+    return {
+      _hooks,
+      hook(name: string, cb?: (...args: any[]) => any) {
+        if (!name || typeof cb !== 'function')
+          return () => {}
+        const list = _hooks[name] ||= []
+        list.push(cb)
+        return () => {
+          if (!cb)
+            return
+          const i = list.indexOf(cb)
+          if (i >= 0)
+            list.splice(i, 1)
+          cb = undefined
+        }
+      },
+    } as unknown as NonNullable<Unhead<any>['hooks']>
+  })()
   // @ts-expect-error untyped
-  head._scriptStatusWatcher = head._scriptStatusWatcher || head.hooks.hook('script:updated', ({ script: s }) => {
+  head._scriptStatusWatcher = head._scriptStatusWatcher || hooks.hook('script:updated', ({ script: s }) => {
     // @ts-expect-error untyped
     if (s._statusRef) {
       // @ts-expect-error untyped
       s._statusRef.value = s.status
     }
   })
-  // @ts-expect-error untyped
-  const script = _useScript(head, input as BaseUseScriptInput, options) as ScriptInstance<T> | ScriptScope<T>
   const scoped = options.scope === true
+  // Register shared triggers separately so cleanup owns the exact disposer.
+  const ownsTrigger = !scoped && !!scope && !head.ssr
+    && (options.trigger instanceof Promise || typeof options.trigger === 'function')
+  const coreOptions = ownsTrigger ? { ...options, trigger: 'manual' as const } : options
+  // @ts-expect-error untyped
+  const script = _useScript(head, input as BaseUseScriptInput, coreOptions) as ScriptInstance<T> | ScriptScope<T>
   const sharedScript = (scoped ? (script as ScriptScope<T>).script : script) as ScriptInstance<T>
   // @ts-expect-error untyped
   sharedScript._statusRef = sharedScript._statusRef || ref<UseScriptStatus>(sharedScript.status)
+  const disposeTrigger = ownsTrigger ? sharedScript._setupTriggerHandler(options.trigger as BaseUseScriptOptions['trigger'], false) : undefined
 
   let onLoaded = script.onLoaded
   let onError = script.onError
@@ -121,14 +149,16 @@ export function useScript<T extends Record<symbol | string, any> = Record<symbol
     }
     else {
       const bind = <A extends any[]>(base: (...args: A) => () => void) => (...args: A) => {
+        if (!scope.active)
+          return () => {}
         const off = base(...args)
-        onScopeDispose(off)
+        scope.run(() => onScopeDispose(off))
         return off
       }
       onLoaded = bind(script.onLoaded)
       onError = bind(script.onError)
-      const triggerAbortController = script._triggerAbortController
-      onScopeDispose(() => triggerAbortController?.abort())
+      if (disposeTrigger)
+        onScopeDispose(disposeTrigger)
     }
   }
   return new Proxy(script, {

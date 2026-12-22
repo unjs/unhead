@@ -6,7 +6,6 @@ import { hasOwn, processTemplateParams } from 'unhead/utils'
 import {
   createSchemaOrgGraph,
 } from './core/graph'
-import { resolveMeta } from './core/resolve'
 
 // Simple merge utility that recursively merges objects
 function mergeObjects(target: any, source: any): any {
@@ -39,53 +38,73 @@ export interface PluginSchemaOrgOptions {
 }
 
 export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () => Partial<MetaInput> = () => ({}), options?: PluginSchemaOrgOptions) {
-  config = resolveMeta({ ...config })
   let graph: SchemaOrgGraph
   let resolvedMeta: Partial<ResolvedMeta> = {}
   return defineHeadPlugin((head: Unhead): HeadPlugin => {
     head.use(TemplateParamsPlugin)
+    function collectMeta(props: Record<string, unknown>) {
+      if (typeof props.content !== 'string')
+        return
+      if (props.name === 'description')
+        resolvedMeta.description = props.content
+      else if (props.property === 'og:image')
+        resolvedMeta.image = props.content
+    }
+    function collectFlatMeta(props: Record<string, unknown>) {
+      if (typeof props.description === 'string')
+        resolvedMeta.description = props.description
+      // Match unpackMeta ordering: array/object ogImage entries resolve before primitive strings,
+      // and primitive ogImage/ogImageUrl strings resolve in property insertion order.
+      const ogImage = props.ogImage
+      if (Array.isArray(ogImage)) {
+        for (const item of ogImage) {
+          const url = typeof item === 'string' ? item : (item as Record<string, unknown> | null)?.url
+          if (typeof url === 'string')
+            resolvedMeta.image = url
+        }
+      }
+      else if (ogImage && typeof ogImage === 'object' && typeof (ogImage as Record<string, unknown>).url === 'string' && (ogImage as Record<string, unknown>).url !== '') {
+        resolvedMeta.image = (ogImage as Record<string, unknown>).url as string
+      }
+      for (const key in props) {
+        if ((key === 'ogImage' || key === 'ogImageUrl') && typeof props[key] === 'string')
+          resolvedMeta.image = props[key] as string
+      }
+    }
     function collectTag(tag: HeadTag) {
-      if (tag.tag === 'script' && tag.props.type === 'application/ld+json' && tag.props.nodes) {
+      if (isSchemaOrgTag(tag)) {
         // this is a bit expensive, load in seperate chunk
         const nodes = tag.props.nodes
-        for (const node of Array.isArray(nodes) ? nodes : [nodes]) {
-          // malformed input - skip null/undefined but allow empty objects
-          if (typeof node !== 'object' || node === null) {
-            continue
-          }
+        if (nodes) {
+          for (const node of Array.isArray(nodes) ? nodes : [nodes]) {
+            // malformed input - skip null/undefined but allow empty objects
+            if (typeof node !== 'object' || node === null) {
+              continue
+            }
 
-          const newNode = {
-            ...node,
-            _dedupeStrategy: tag.tagDuplicateStrategy,
+            const newNode = {
+              ...node,
+              _dedupeStrategy: tag.tagDuplicateStrategy,
+            }
+            // Push node (it already has _resolver if it came from a defineXXX function)
+            graph.push(newNode)
           }
-          // Push node (it already has _resolver if it came from a defineXXX function)
-          graph.push(newNode)
         }
         tag.tagPosition = tag.tagPosition || (config.tagPosition === 'head' ? 'head' : 'bodyClose')
       }
-      if (tag.tag === 'htmlAttrs' && typeof tag.props.lang === 'string') {
+      if (tag.tag === 'meta') {
+        collectMeta(tag.props)
+      }
+      // useSeoMeta() packs its meta into one `_flatMeta` tag. FlatMetaPlugin may
+      // unpack it before or after this hook, so read both shapes.
+      else if (tag.tag === '_flatMeta') {
+        collectFlatMeta(tag.props as Record<string, unknown>)
+      }
+      else if (tag.tag === 'htmlAttrs' && typeof tag.props.lang === 'string') {
         resolvedMeta.inLanguage = tag.props.lang
       }
       else if (tag.tag === 'title' && tag.textContent != null && typeof tag.textContent !== 'function') {
         resolvedMeta.title = String(tag.textContent)
-      }
-      else if (tag.tag === 'meta' && tag.props.name === 'description' && typeof tag.props.content === 'string') {
-        resolvedMeta.description = tag.props.content
-      }
-      else if (tag.tag === 'link' && tag.props.rel === 'canonical' && typeof tag.props.href === 'string') {
-        resolvedMeta.url = tag.props.href
-        // may be using template params that aren't resolved
-        if (resolvedMeta.url && !resolvedMeta.host) {
-          try {
-            resolvedMeta.host = new URL(resolvedMeta.url).origin
-          }
-          catch {
-            // Canonical URLs may contain unresolved template params; leave host unset.
-          }
-        }
-      }
-      else if (tag.tag === 'meta' && tag.props.property === 'og:image' && typeof tag.props.content === 'string') {
-        resolvedMeta.image = tag.props.content
       }
       // use template params
       else if (tag.tag === 'templateParams' && tag.props.schemaOrg) {
@@ -120,12 +139,18 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
             collectTag(tag)
         },
         'tags:resolve': (ctx) => {
+          // Read after dedupe, so it is the canonical link that renders. It only fills `url` when no source sets one.
+          const canonical = ctx.tags.find((tag: HeadTag) => tag.tag === 'link' && tag.props.rel === 'canonical' && typeof tag.props.href === 'string')?.props.href as string | undefined
           // find the schema.org node, should be a single instance
           for (const k in ctx.tags) {
             const tag = ctx.tags[k]
-            if (tag.tag === 'script' && tag.props.type === 'application/ld+json' && tag.props.nodes) {
+            // nodes can resolve to nullish at runtime (reactive no-op input), match by key too
+            if (isSchemaOrgTag(tag)) {
               delete tag.props.nodes
-              const resolvedGraph = graph.resolveGraph({ ...(meta?.() || {}), ...config, ...resolvedMeta })
+              const graphMeta = { ...(meta?.() || {}), ...config, ...resolvedMeta }
+              if (canonical && !graphMeta.url)
+                graphMeta.url = processTemplateParams(canonical, head._templateParams!, head._separator!)
+              const resolvedGraph = graph.resolveGraph(graphMeta)
               if (!resolvedGraph.length) {
                 // removes the tag
                 tag.props = {}
@@ -133,15 +158,18 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
               }
               // eslint-disable-next-line node/prefer-global/process
               const minify = options?.minify || process.env.NODE_ENV === 'production'
-              tag.innerHTML = JSON.stringify({
+              const payload = {
                 '@context': 'https://schema.org',
                 '@graph': resolvedGraph,
-              }, (_, value) => {
-                // process template params here
-                if (typeof value === 'string')
-                  return processTemplateParams(value, head._templateParams!, head._separator!)
-                return value
-              }, minify ? 0 : 2)
+              }
+              const space = minify ? 0 : 2
+              const raw = JSON.stringify(payload, undefined, space)
+              tag.innerHTML = raw.includes('%')
+                ? JSON.stringify(payload, (_, value) =>
+                    typeof value === 'string'
+                      ? processTemplateParams(value, head._templateParams!, head._separator!)
+                      : value, space)
+                : raw
               return
             }
           }

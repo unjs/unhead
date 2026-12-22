@@ -236,6 +236,43 @@ describe('validatePlugin', () => {
       expect(rules.find(r => r.id === 'unresolved-template-param')).toBeTruthy()
     })
 
+    it.each([
+      ['og:image', 'http://localhost:3000/_og/d/c_Default%2Ctitle_Count%2Bevery%2Bitem.%2Cs_abc123.png'],
+      ['og:url', 'https://example.com/caf%C3%A9/r%C3%A9sum%C3%A9'],
+      ['og:image', 'https://example.com/emoji/%F0%9F%9A%80/dash/%E2%80%94.png'],
+      ['og:image', 'https://example.com/_og/d/title_50%25off%25now.png'],
+      ['og:image', 'https://example.com/%25siteName%25.png'],
+      ['og:image', 'https://example.com/_og/d/c_Default%2Ctitle_Count%2Bevery%2Bitem.png?discount=100%'],
+      ['twitter:image', 'https://example.com/a%2Bfoo%2Bbar.png'],
+      ['description', 'See https://example.com/a%2Bfoo%2Bbar'],
+    ])('does not treat percent-encoded escapes in %s (%s) as template params', (metaKey, content) => {
+      const { head, rules } = createValidationHead()
+      const meta = metaKey.startsWith('og:')
+        ? { property: metaKey, content }
+        : { name: metaKey, content }
+      head.push({ meta: [meta] })
+      renderSSRHead(head)
+      expect(rules.find(r => r.id === 'unresolved-template-param')).toBeFalsy()
+      expect(rules.find(r => r.id === 'missing-template-params-plugin')).toBeFalsy()
+    })
+
+    it.each([
+      ['https://example.com/%siteName%/a.png', '%siteName'],
+      ['https://example.com/%description%.png', '%description'],
+      ['https://example.com/%dead%/a.png', '%dead'],
+      ['https://example.com/%site.name%/a.png', '%site.name'],
+      ['https://example.com/_og/d/c_Default%2Ctitle_%siteName%.png', '%siteName'],
+      ['https://example.com/%2B%description%.png', '%description'],
+    ])('still warns on unresolved template params in URL %s', (content, expectedToken) => {
+      const { head, rules } = createValidationHead()
+      head.push({ meta: [{ property: 'og:image', content }] })
+      renderSSRHead(head)
+      expect(rules.find(r => r.id === 'unresolved-template-param')).toBeTruthy()
+      const missingPluginRule = rules.find(r => r.id === 'missing-template-params-plugin')
+      expect(missingPluginRule).toBeTruthy()
+      expect(missingPluginRule!.message).toContain(`"${expectedToken}"`)
+    })
+
     it('warns on empty title', () => {
       const { head, rules } = createValidationHead()
       head.push({ title: '' })
@@ -777,8 +814,8 @@ describe('validatePlugin', () => {
   })
 
   describe('performance hints', () => {
-    it('warns on preload with fetchpriority="low" for non-script assets', () => {
-      const { head, rules } = createValidationHead()
+    it('reports low-priority preloads when explicitly enabled', () => {
+      const { head, rules } = createValidationHead({ rules: { 'preload-fetchpriority-conflict': 'info' } })
       head.push({
         link: [{ rel: 'preload', href: '/font.woff2', as: 'font', crossorigin: 'anonymous', fetchpriority: 'low' as const }],
       })
@@ -880,8 +917,8 @@ describe('validatePlugin', () => {
       expect(rules.find(r => r.id === 'redundant-dns-prefetch')).toBeFalsy()
     })
 
-    it('warns on preload + async script conflict', () => {
-      const { head, rules } = createValidationHead()
+    it('reports preloaded async scripts when explicitly enabled', () => {
+      const { head, rules } = createValidationHead({ rules: { 'preload-async-defer-conflict': 'info' } })
       head.push({
         link: [{ rel: 'preload', href: '/analytics.js', as: 'script' as const }],
         script: [{ src: '/analytics.js', async: true }],
@@ -890,8 +927,8 @@ describe('validatePlugin', () => {
       expect(rules.find(r => r.id === 'preload-async-defer-conflict')).toBeTruthy()
     })
 
-    it('warns on preload + defer script conflict', () => {
-      const { head, rules } = createValidationHead()
+    it('reports preloaded deferred scripts when explicitly enabled', () => {
+      const { head, rules } = createValidationHead({ rules: { 'preload-async-defer-conflict': 'info' } })
       head.push({
         link: [{ rel: 'preload', href: '/app.js', as: 'script' as const }],
         script: [{ src: '/app.js', defer: true }],
@@ -990,6 +1027,51 @@ describe('validatePlugin', () => {
       })
       renderSSRHead(head)
       expect(rules.find(r => r.id === 'inline-script-size')).toBeFalsy()
+    })
+
+    it('recommends stable keys for large resolved styles and scripts', () => {
+      const { head, rules } = createValidationHead()
+      const content = 'a'.repeat(32_769)
+      head.push({
+        style: () => [{ textContent: `/*${content}*/` }],
+        script: () => [{ innerHTML: `/*${content}*/` }],
+      })
+      renderSSRHead(head)
+
+      const messages = rules.filter(rule => rule.id === 'large-inline-content-without-key').map(rule => rule.message)
+      expect(messages.sort()).toEqual([
+        expect.stringMatching(/<script>.*stable key/),
+        expect.stringMatching(/<style>.*stable key/),
+      ])
+    })
+
+    it('skips identities, short styles, external scripts and script data blocks', () => {
+      const { head, rules } = createValidationHead({ rules: { 'large-inline-content-without-key': ['info', { minLength: 5 }] } })
+      head.push({
+        style: [
+          { innerHTML: 'a {}' },
+          { innerHTML: '.by-key {}', key: 'theme' },
+          { innerHTML: '.by-id {}', id: 'colors' },
+          { 'innerHTML': '.by-data-hid {}', 'data-hid': 'colors-secondary' },
+          { innerHTML: 'b  {}' },
+        ],
+        script: [
+          { src: '/app.js' },
+          { type: 'application/json', innerHTML: '{"data":123}' },
+        ],
+      })
+      renderSSRHead(head)
+
+      const reports = rules.filter(rule => rule.id === 'large-inline-content-without-key')
+      expect(reports.map(rule => rule.tag?.innerHTML).sort()).toEqual(['.by-data-hid {}', 'b  {}'])
+    })
+
+    it('allows disabling the hydration hint', () => {
+      const { head, rules } = createValidationHead({ rules: { 'large-inline-content-without-key': 'off' } })
+      head.push({ style: [{ innerHTML: 'a'.repeat(32_769) }] })
+      renderSSRHead(head)
+
+      expect(rules.some(rule => rule.id === 'large-inline-content-without-key')).toBe(false)
     })
 
     it('warns when more than 4 preconnects exist', () => {
@@ -1337,6 +1419,43 @@ describe('validatePlugin', () => {
       } as any)
       renderSSRHead(head)
       expect(rules.find(r => r.id === 'missing-template-params-plugin')).toBeTruthy()
+    })
+
+    it('warns when title tokens are used without TemplateParamsPlugin', () => {
+      const { head, rules } = createValidationHead()
+      head.push({
+        title: 'Home',
+        titleTemplate: '%s %separator %siteName',
+      } as any)
+      renderSSRHead(head)
+      expect(rules.find(r => r.id === 'missing-template-params-plugin')).toBeTruthy()
+    })
+
+    it('warns when meta content tokens are used without TemplateParamsPlugin', () => {
+      const { head, rules } = createValidationHead()
+      head.push({
+        meta: [{ name: 'description', content: 'Welcome to %siteName' }],
+      } as any)
+      renderSSRHead(head)
+      expect(rules.find(r => r.id === 'missing-template-params-plugin')).toBeTruthy()
+    })
+
+    it('does not warn about title tokens when TemplateParamsPlugin is registered', () => {
+      const results: HeadValidationRule[] = []
+      const head = createHead({
+        disableDefaults: true,
+        plugins: [
+          TemplateParamsPlugin,
+          ValidatePlugin({ onReport: r => results.push(...r) }),
+        ],
+      })
+      head.push({
+        title: 'Home',
+        titleTemplate: '%s %separator %siteName',
+        templateParams: { siteName: 'My Site', separator: '|' },
+      } as any)
+      renderSSRHead(head)
+      expect(results.find(r => r.id === 'missing-template-params-plugin')).toBeFalsy()
     })
 
     it('does not warn about templateParams when TemplateParamsPlugin is registered', () => {

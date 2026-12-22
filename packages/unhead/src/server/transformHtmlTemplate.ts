@@ -1,8 +1,7 @@
 import type { PreparedHtmlTemplateWithIndexes, PreparedTemplate } from '../parser'
 import type { HeadTag, SSRHeadPayload, Unhead } from '../types'
 import { applyHeadToHtml, parseHtmlForIndexes, parseHtmlForUnheadExtraction } from '../parser'
-import { dedupeKey, hashTag } from '../utils/dedupe'
-import { normalizeEntryToTags } from '../utils/normalize'
+import { precomputeEntryTags } from './createHead'
 import { capoTagWeight } from './sort'
 
 interface ExtractedTemplateCache {
@@ -45,28 +44,15 @@ function hasHooks(head: Unhead<any>): boolean {
   return false
 }
 
-function precomputeExtractedTags(input: PreparedHtmlTemplateWithIndexes['input']): HeadTag[] {
-  const tags = normalizeEntryToTags(input, [])
-  for (let i = 0; i < tags.length; i++) {
-    const tag = tags[i]
-    tag._w = capoTagWeight(tag)
-    tag._p = i
-    tag._d = dedupeKey(tag)
-    if (!tag._d)
-      tag._h = hashTag(tag)
-  }
-  return tags
-}
-
 function extractPreparedTemplate(prepared: PreparedTemplate): ExtractedTemplateCache {
   const cache = extractedTemplates ||= new WeakMap()
   let extracted = cache.get(prepared)
   if (!extracted) {
-    const template = parseHtmlForUnheadExtraction(prepared.html)
+    const template = parseHtmlForUnheadExtraction(prepared)
     freezeExtractedInput(template.input)
     Object.freeze(template.indexes)
     Object.freeze(template)
-    const tags = precomputeExtractedTags(template.input)
+    const tags = precomputeEntryTags(template.input, 0, [])
     freezeExtractedInput(tags)
     extracted = Object.freeze({
       template,
@@ -90,7 +76,7 @@ export function transformHtmlTemplate(head: Unhead<any, SSRHeadPayload>, html: s
   let cached: ExtractedTemplateCache | undefined
   let template: PreparedHtmlTemplateWithIndexes
   if (typeof html === 'string') {
-    template = parseHtmlForUnheadExtraction(html)
+    template = parseHtmlForUnheadExtraction(html, true)
   }
   else {
     cached = extractPreparedTemplate(html)
@@ -130,7 +116,7 @@ export function transformHtmlTemplate(head: Unhead<any, SSRHeadPayload>, html: s
  */
 /* @__NO_SIDE_EFFECTS__ */
 export function transformHtmlTemplateRaw(head: Unhead<any, SSRHeadPayload>, html: string | PreparedTemplate) {
-  // For raw mode, we only need indexes, not head extraction
-  const template = typeof html === 'string' ? parseHtmlForIndexes(html) : html
-  return applyHeadToHtml(template, head.render())
+  const headHtml = head.render()
+  const template = typeof html === 'string' ? parseHtmlForIndexes(html, headHtml.bodyTags ? 'body-close' : 'body-open') : html
+  return applyHeadToHtml(template, headHtml)
 }

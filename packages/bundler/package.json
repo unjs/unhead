@@ -1,7 +1,7 @@
 {
   "name": "@unhead/bundler",
   "type": "module",
-  "version": "3.3.2",
+  "version": "3.5.5",
   "description": "Unhead build-time optimizations for Vite and Webpack.",
   "author": "Harlan Wilton <harlan@harlanzw.com>",
   "license": "MIT",
@@ -80,13 +80,13 @@
   },
   "peerDependencies": {
     "@unhead/cli": "workspace:^",
-    "@vitejs/devtools-kit": "^0.4.1",
+    "@vitejs/devtools-kit": "^0.7.6",
     "esbuild": ">=0.17.0",
     "lightningcss": ">=1.20.0",
     "oxc-parser": ">=0.98.0",
     "rolldown": ">=1.0.0",
     "unhead": "workspace:^",
-    "vite": ">=6.4.2",
+    "vite": ">=6.4.6",
     "webpack": ">=5.0.0"
   },
   "peerDependenciesMeta": {
@@ -122,6 +122,7 @@
   },
   "devDependencies": {
     "@vitejs/devtools-kit": "catalog:",
+    "devframe": "catalog:",
     "oxc-parser": "catalog:",
     "rollup": "catalog:",
     "unhead": "workspace:*",

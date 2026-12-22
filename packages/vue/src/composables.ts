@@ -13,20 +13,23 @@ import {
   onActivated,
   onBeforeUnmount,
   onDeactivated,
+  onScopeDispose,
   ref,
+  unref,
   watchEffect,
 } from 'vue'
 import { injectHead } from './install'
-import { VueResolver } from './resolver'
 
 export { injectHead } from './install'
 
-export function useHead<I = UseHeadInput>(input?: UseHeadInput, options: UseHeadOptions = {}): ActiveHeadEntry<I> {
-  const head = (options.head || injectHead()) as Unhead<I>
-  return head.ssr ? head.push((input || {}) as I, options as HeadEntryOptions) : clientUseHead(head, input as I, options as HeadEntryOptions)
-}
+// VueResolver without its `_static` marker, which only server heads read
+const resolveRefs = (_?: string, value?: any) => unref(value)
 
-function clientUseHead<I = UseHeadInput>(head: Unhead<I>, input?: I, options: HeadEntryOptions = {}): ActiveHeadEntry<I> {
+export function useHead<I = UseHeadInput>(input?: UseHeadInput, options: UseHeadOptions = {}): ActiveHeadEntry<I> {
+  const head = (options.head || injectHead()) as Pick<Unhead<I>, 'push' | 'ssr'>
+  if (head.ssr)
+    return head.push((input || {}) as I, options as HeadEntryOptions)
+
   const scope = getCurrentScope()
 
   // Dead scope (e.g. setup resuming after an await once a Suspense/KeepAlive
@@ -46,12 +49,12 @@ function clientUseHead<I = UseHeadInput>(head: Unhead<I>, input?: I, options: He
 
   let entry: ActiveHeadEntry<I>
   watchEffect(() => {
-    const i = deactivated.value ? {} : walkResolver(input, VueResolver)
+    const i = deactivated.value ? {} : walkResolver(input, resolveRefs)
     if (entry) {
       entry.patch(i)
     }
     else {
-      entry = head.push(i, options)
+      entry = head.push(i as I, options as HeadEntryOptions)
     }
   })
 
@@ -66,6 +69,10 @@ function clientUseHead<I = UseHeadInput>(head: Unhead<I>, input?: I, options: He
     onActivated(() => {
       deactivated.value = false
     })
+  }
+  else if (scope) {
+    // Vapor components have an effect scope but no VDOM instance.
+    onScopeDispose(() => entry.dispose())
   }
   return entry!
 }

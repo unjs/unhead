@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { propsToString } from '../../../src/server'
+import { rootPropsToString } from '../../../src/server/util/propsToString'
 
 describe('propsToString', () => {
   it('prepends a space only when there are props', async () => {
@@ -80,6 +81,11 @@ describe('propsToString', () => {
     expect(propsToString({
       href: '/redirect?to=%2Fa&#38;from=%2Fb',
     })).toStrictEqual(' href="/redirect?to=%2Fa&#38;from=%2Fb"')
+  })
+  it('escapes every ampersand and angle bracket in literal root attribute values', () => {
+    expect(rootPropsToString({
+      'data-literal': '&amp; & <b> "q"',
+    })).toStrictEqual(' data-literal="&amp;amp; &amp; &lt;b&gt; &quot;q&quot;"')
   })
   it('leaves clean values untouched', () => {
     expect(propsToString({

@@ -19,6 +19,13 @@ export default antfu(
   },
   ...harlanzw(),
   {
+    files: ['**/*.bench.ts'],
+    rules: {
+      // Vitest 5 exposes bench.compare() as a fixture, not a test declaration.
+      'test/consistent-test-it': 'off',
+    },
+  },
+  {
     rules: {
       'harlanzw/vue-no-faux-composables': 'off',
     },
@@ -27,6 +34,18 @@ export default antfu(
     files: ['**/test/**/*.ts'],
     rules: {
       'harlanzw/vue-no-nested-reactivity': 'off',
+    },
+  },
+  {
+    files: ['bench/fixtures/fieldnote/package.json'],
+    rules: {
+      'pnpm/json-enforce-catalog': 'off',
+    },
+  },
+  {
+    files: ['bench/fixtures/fieldnote/app/**/*.vue'],
+    rules: {
+      'vue/singleline-html-element-content-newline': 'off',
     },
   },
 )
