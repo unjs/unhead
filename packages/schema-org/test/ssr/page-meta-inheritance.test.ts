@@ -53,7 +53,9 @@ describe('page metadata for Events and Products', () => {
       const product = findNode<Product>(head, '#product')
       expect(product.name).toBe(pageMeta.title)
       expect(product.description).toBe(pageMeta.description)
-      expect(product.image).toHaveProperty('@id')
+      const image = injectSchemaOrg(head).find(node => node['@type'] === 'ImageObject')
+      expect(image).toMatchObject({ '@id': expect.any(String), 'url': 'https://example.com/agenda.jpg' })
+      expect(product.image).toEqual({ '@id': image?.['@id'] })
     }, pageMeta)
   })
 
