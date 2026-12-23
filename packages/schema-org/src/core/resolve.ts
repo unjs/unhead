@@ -156,8 +156,25 @@ export function resolveNodeId<T extends Thing>(node: T, ctx: SchemaOrgGraph, res
   if (!node['@id'] && resolveAsRoot && rootId) {
     // transform ['host', PrimaryWebPageId] to https://host.com/#webpage
     // allow overriding root ids
-    node['@id'] = prefixId(idBase(ctx, prefix), rootId)
-    return node
+    const candidateId = prefixId(idBase(ctx, prefix), rootId)
+    // The graph merges nodes that share an id fragment, so only the first
+    // root node of a type may take the primary id (e.g. `#event`). Further
+    // root nodes of the same type fall through to the counter form below
+    // (`#/schema/event/<n>`) instead of merging into the first one. Nodes of
+    // different types sharing an id (e.g. the `#identity` of an Organization
+    // and a Person) still merge as before.
+    const type = asArray(node['@type'])?.[0]
+    const rootIdTaken = ctx.nodes.some((other) => {
+      if (other === node || !other['@id'])
+        return false
+      const otherId = other['@id'] as string
+      return asArray(other['@type'])?.[0] === type
+        && otherId.substring(otherId.lastIndexOf('#')) === candidateId.substring(candidateId.lastIndexOf('#'))
+    })
+    if (!rootIdTaken) {
+      node['@id'] = candidateId
+      return node
+    }
   }
   if (node['@id']?.startsWith('#/schema/') || node['@id']?.startsWith('/')) {
     node['@id'] = prefixId(idBase(ctx, prefix), node['@id'])
