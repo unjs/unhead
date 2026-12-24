@@ -9,7 +9,7 @@ navigation:
 
 ## JSON-LD Example
 
-Unhead renders this JSON-LD for an in-person event with a venue, an organizer, and a free ticket offer. It expands `eventStatus` and `eventAttendanceMode` to full Schema.org URLs.
+Unhead renders this JSON-LD for an in-person event with a venue, an organizer, and a free ticket offer. It expands `eventStatus` and `eventAttendanceMode` to full Schema.org URLs. `eventStatus` accepts a single status or an array.
 
 ```json
 {
@@ -165,7 +165,7 @@ export interface EventSimple extends Thing {
   /**
    * An eventStatus of an event represents its status; particularly useful when an event is canceled or rescheduled.
    */
-  eventStatus?: OptionalSchemaOrgPrefix<EventStatusTypes>
+  eventStatus?: Arrayable<OptionalSchemaOrgPrefix<EventStatusTypes>>
   /**
    * Repeated ImageObject or URL
    *

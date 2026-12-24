@@ -57,7 +57,7 @@ export interface EventSimple extends Thing {
   /**
    * An eventStatus of an event represents its status; particularly useful when an event is cancelled or rescheduled.
    */
-  eventStatus?: OptionalSchemaOrgPrefix<EventStatusTypes>
+  eventStatus?: Arrayable<OptionalSchemaOrgPrefix<EventStatusTypes>>
   /**
    * Repeated ImageObject or URL
    *
@@ -201,11 +201,17 @@ export const eventResolver = defineSchemaOrgResolver<Event>({
 
     if (node.eventAttendanceMode)
       node.eventAttendanceMode = withBase(node.eventAttendanceMode, 'https://schema.org/') as OptionalSchemaOrgPrefix<EventAttendanceModeTypes>
-    if (node.eventStatus)
-      node.eventStatus = withBase(node.eventStatus, 'https://schema.org/') as OptionalSchemaOrgPrefix<EventStatusTypes>
+    const resolveEventStatus = (status: OptionalSchemaOrgPrefix<EventStatusTypes>) =>
+      withBase(status, 'https://schema.org/') as OptionalSchemaOrgPrefix<EventStatusTypes>
+    if (node.eventStatus) {
+      node.eventStatus = Array.isArray(node.eventStatus)
+        ? node.eventStatus.map(resolveEventStatus)
+        : resolveEventStatus(node.eventStatus)
+    }
 
-    const isOnline = node.eventStatus === 'https://schema.org/EventMovedOnline'
-      || node.eventAttendanceMode === 'https://schema.org/OnlineEventAttendanceMode'
+    const movedOnline = 'https://schema.org/EventMovedOnline'
+    const isOnline = node.eventAttendanceMode === 'https://schema.org/OnlineEventAttendanceMode'
+      || (Array.isArray(node.eventStatus) ? node.eventStatus.includes(movedOnline) : node.eventStatus === movedOnline)
 
     // dates
     const resolveDate = (date: ResolvableDate) => {

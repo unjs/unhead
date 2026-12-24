@@ -29,6 +29,29 @@ describe('defineEvent', () => {
     })
   })
 
+  it('resolves multiple event statuses without dropping the graph', async () => {
+    const startDate = new Date(2026, 11, 22)
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineEvent({
+          name: 'Online conference',
+          eventStatus: ['EventRescheduled', 'https://schema.org/EventMovedOnline'],
+          startDate,
+        }),
+        defineWebSite({ name: 'Example site' }),
+      ])
+
+      expect(await injectSchemaOrg(head)).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          '@type': 'Event',
+          'eventStatus': ['https://schema.org/EventRescheduled', 'https://schema.org/EventMovedOnline'],
+          'startDate': startDate.toISOString(),
+        }),
+        expect.objectContaining({ '@type': 'WebSite', 'name': 'Example site' }),
+      ]))
+    })
+  })
+
   it('handles performing group', async () => {
     await useSetup(async (head) => {
       useSchemaOrg(head, [
