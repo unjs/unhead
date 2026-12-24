@@ -147,6 +147,8 @@ export default defineBuildConfig([{
 }, {
   clean: false,
   declaration: true,
+  // The compiled server head comes from the next build, which then checks the package exports.
+  failOnWarn: false,
   // Only the separate lazy build needs hydration adoption and stream precedence.
   rollup: {
     esbuild: { define: EAGER_RENDERER, minifySyntax: true },
@@ -184,5 +186,19 @@ export default defineBuildConfig([{
     { input: 'src/stream/unplugin', name: 'stream/unplugin' },
     { input: 'src/stream/vite', name: 'stream/vite' },
     { input: 'src/vite/index', name: 'vite' },
+  ],
+}, {
+  // The compiled server head builds alone. It then shares no dist file with the other
+  // entries, so their dist stays byte for byte the same.
+  clean: false,
+  declaration: true,
+  rollup: {
+    esbuild: { define: EAGER_RENDERER, minifySyntax: true },
+  },
+  hooks: {
+    'rollup:options': failOnSideEffects,
+  },
+  entries: [
+    { input: 'src/compiled/server', name: 'compiled/server' },
   ],
 }])
