@@ -25,7 +25,7 @@ describe('htmlTagsToHead', () => {
     head.push(htmlTagsToHead([{ tag: 'link', attrs: { rel: 'preload', href, as: 'font', crossorigin: '' } }]))
     head.push({ link: [{ rel: 'preload', href, as: 'font', crossorigin: 'anonymous' }] })
 
-    expect(renderSSRHead(head).headTags).toBe('<link rel="preload" href="/font.woff2?a=1&b=2" as="font" crossorigin>')
+    expect(renderSSRHead(head).headTags).toBe('<link rel="preload" href="/font.woff2?a=1&amp;b=2" as="font" crossorigin>')
   })
 
   it('keeps the first base href and target in Vite placement order', () => {
