@@ -1,5 +1,5 @@
 import type { SerializableHead, Unhead } from '../types'
-import type { StreamingGlobal } from './types'
+import type { StreamedHeadEntry, StreamingGlobal } from './types'
 
 export type StreamQueue = Pick<StreamingGlobal, '_q'> & Partial<StreamingGlobal>
 
@@ -8,8 +8,8 @@ export function bindStreamHead(
   head: Unhead<any>,
   push: (input: SerializableHead, safe?: true) => number | undefined = (input, safe) => head.push(input, { _streamed: true, _safe: safe })._i,
 ) {
-  let pending: SerializableHead[][] | undefined
-  function replay(batches: SerializableHead[][]) {
+  let pending: StreamedHeadEntry[][] | undefined
+  function replay(batches: StreamedHeadEntry[][]) {
     pending = batches
     const batching = head._b
     head._b = true
@@ -18,7 +18,7 @@ export function bindStreamHead(
       for (const batch of batches) {
         for (const input of batch) {
           // The server marks filtered useHeadSafe() input. Template parameters keep its title out of scripts.
-          const { _safe, ...rest } = (input || {}) as SerializableHead & { _safe?: true }
+          const { _safe, ...rest } = (input || {}) as StreamedHeadEntry
           const id = push(_safe ? rest : input, _safe)
           const entry = id === undefined ? undefined : head.entries.get(id)
           if (entry)

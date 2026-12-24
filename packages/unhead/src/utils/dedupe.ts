@@ -23,9 +23,13 @@ export function dedupeKey<T extends HeadTag>(tag: T, skipContent?: boolean): str
   if (props.charset)
     return 'charset'
   if (t === 'meta') {
-    const v = props.name !== undefined ? props.name : props.property !== undefined ? props.property : props['http-equiv']
-    if (v !== undefined)
-      return key && (typeof v !== 'string' || !v.includes(':')) && !META_NOREWRITE_RE.test(v) ? `meta:${v}:key:${key}` : `meta:${v}`
+    // A directive has its own scope, so a named meta tag cannot replace it.
+    const directive = props['http-equiv']
+    const v = directive !== undefined ? directive : props.name !== undefined ? props.name : props.property
+    if (v !== undefined) {
+      const k = `${directive !== undefined ? 'http-equiv' : 'meta'}:${v}`
+      return key && (typeof v !== 'string' || !v.includes(':')) && !META_NOREWRITE_RE.test(v) ? `${k}:key:${key}` : k
+    }
   }
   if (key)
     return `${t}:key:${key}`
