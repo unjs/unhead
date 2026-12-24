@@ -92,9 +92,9 @@ export function resolveMeta(meta: Partial<MetaInput>): ResolvedMeta {
   return resolved
 }
 
-export function resolveNode<ResolvedInput extends Thing, CastInput>(node: CastInput, ctx: SchemaOrgGraph, resolver: SchemaOrgNodeDefinition<ResolvedInput, CastInput>): ResolvedInput
-export function resolveNode<T extends Thing>(node: T, ctx: SchemaOrgGraph, resolver?: SchemaOrgNodeDefinition<T>): T
-export function resolveNode(node: any, ctx: SchemaOrgGraph, resolver?: SchemaOrgNodeDefinition<any, any>): any {
+export function resolveNode<ResolvedInput extends Thing, CastInput>(node: CastInput, ctx: SchemaOrgGraph, resolver: SchemaOrgNodeDefinition<ResolvedInput, CastInput>, isPageRoot?: boolean): ResolvedInput
+export function resolveNode<T extends Thing>(node: T, ctx: SchemaOrgGraph, resolver?: SchemaOrgNodeDefinition<T>, isPageRoot?: boolean): T
+export function resolveNode(node: any, ctx: SchemaOrgGraph, resolver?: SchemaOrgNodeDefinition<any, any>, isPageRoot = false): any {
   // allow casting from a primitive to an object
   if (resolver?.cast)
     node = resolver.cast(node, ctx)
@@ -114,7 +114,7 @@ export function resolveNode(node: any, ctx: SchemaOrgGraph, resolver?: SchemaOrg
       const entry = inheritMeta[i]
       if (typeof entry === 'string')
         setIfEmpty(node, entry, ctx.meta[entry])
-      else
+      else if (!entry.rootOnly || isPageRoot)
         setIfEmpty(node, entry.key, ctx.meta[entry.meta])
     }
   }
