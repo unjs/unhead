@@ -140,7 +140,7 @@ Import `definePlace` and `defineOrganization` with `defineEvent` in this example
 - `organizer`, `performer`, and `offers` use their corresponding nested resolvers.
 - `offers` has no default `availability` or `priceValidUntil`. If tickets are not on sale yet, omit `availability`. Set `validFrom` only when you know the on-sale date.
 - `eventAttendanceMode` and `eventStatus` are expanded to full Schema.org URLs.
-- Event date fields accept JavaScript Date objects. Midnight values are serialized as calendar dates unless `eventStatus` is `EventMovedOnline`; dates for moved-online events are serialized as ISO 8601 date-times.
+- JavaScript `Date` objects in `startDate`, `endDate`, and `previousStartDate` represent instants and are serialized as ISO 8601 date-times, including at midnight. For an offline event whose time is unknown or intentionally date-only, pass a `YYYY-MM-DD` string instead.
 
 ## Types
 

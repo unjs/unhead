@@ -16,7 +16,6 @@ import { defineSchemaOrgResolver, resolveRelation } from '../../core'
 import {
   IdentityId,
   idReference,
-  resolvableDateToDate,
   resolvableDateToIso,
   resolveWithBase,
   setIfEmpty,
@@ -207,27 +206,21 @@ export const eventResolver = defineSchemaOrgResolver<Event>({
     const isOnline = node.eventStatus === 'https://schema.org/EventMovedOnline'
       || node.eventAttendanceMode === 'https://schema.org/OnlineEventAttendanceMode'
 
-    // dates
-    const resolveDate = (date: ResolvableDate) => {
-      if (!isOnline && date instanceof Date && date.getHours() === 0 && date.getMinutes() === 0)
-        return resolvableDateToDate(date)
-      return isOnline ? resolvableDateToIso(date)! : date
+    const resolveDate = (date: ResolvableDate | undefined) => {
+      if (isOnline)
+        return resolvableDateToIso(date)
+      // Normalize valid Date instances before graph merging treats them as objects.
+      // Keep offline strings unchanged, including calendar dates and explicit offsets.
+      if (date instanceof Date && Number.isFinite(date.getTime()))
+        return date.toISOString()
+      return date
     }
 
-    const dates = ['startDate', 'endDate'] as const
-    // offline events can be passed as simple date strings because it will use the event location
-    dates.forEach((date) => {
-      if (!isOnline) {
-        if (node[date])
-          node[date] = resolveDate(node[date])
-      }
-      else {
-        node[date] = resolvableDateToIso(node[date])
-      }
-    })
+    node.startDate = resolveDate(node.startDate)
+    node.endDate = resolveDate(node.endDate)
     if (node.previousStartDate) {
       node.previousStartDate = Array.isArray(node.previousStartDate)
-        ? node.previousStartDate.map(resolveDate)
+        ? node.previousStartDate.map(date => resolveDate(date)!)
         : resolveDate(node.previousStartDate)
     }
     setIfEmpty(node, 'endDate', node.startDate)

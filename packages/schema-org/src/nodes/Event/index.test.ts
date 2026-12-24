@@ -110,12 +110,14 @@ describe('defineEvent', () => {
   })
 
   it('resolves repeated previous dates and relative offer URLs', async () => {
+    const previousStartDate = new Date(2025, 0, 1)
+
     await useSetup(async (head) => {
       useSchemaOrg(head, [
         defineEvent({
           name: 'Rescheduled event',
           previousStartDate: [
-            new Date(2025, 0, 1),
+            previousStartDate,
             '2025-02-01',
           ],
           offers: {
@@ -129,7 +131,7 @@ describe('defineEvent', () => {
       const [event] = await injectSchemaOrg(head)
 
       expect(event.previousStartDate).toEqual([
-        '2025-01-01',
+        previousStartDate.toISOString(),
         '2025-02-01',
       ])
       expect(event.offers).toMatchObject({
@@ -139,33 +141,80 @@ describe('defineEvent', () => {
     })
   })
 
-  it('handles startDate with time', async () => {
+  it('preserves event instants at midnight in the server timezone', async () => {
+    const startDate = new Date(2027, 0, 16)
+    const endDate = new Date(startDate.getTime() + 3 * 60 * 60 * 1000)
+
     await useSetup(async (head) => {
-      useSchemaOrg(head, [
-        defineEvent({
-          name: 'test',
-          startDate: new Date(2021, 10, 10, 0),
-        }),
-      ])
+      useSchemaOrg(head, [defineEvent({ name: 'Midnight event', startDate, endDate })])
 
-      const graphNodes = await injectSchemaOrg(head)
+      const [event] = await injectSchemaOrg(head)
 
-      expect(graphNodes).toMatchInlineSnapshot(`
-        [
-          {
-            "@id": "https://example.com/#event",
-            "@type": "Event",
-            "endDate": "2021-11-10",
-            "inLanguage": "en-AU",
-            "name": "test",
-            "startDate": "2021-11-10",
-          },
-        ]
-      `)
+      expect(event.startDate).toBe(startDate.toISOString())
+      expect(event.endDate).toBe(endDate.toISOString())
     })
   })
 
-  it('handles startDate with time #2', async () => {
+  it('keeps Date instants when merging offline events with the same id', async () => {
+    const firstStart = new Date(2027, 0, 15)
+    const startDate = new Date(2027, 0, 16)
+    const previousStartDate = new Date(2027, 0, 14)
+
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineEvent({ name: 'Original', startDate: firstStart, previousStartDate: firstStart }),
+        defineEvent({ name: 'Rescheduled', startDate, previousStartDate }),
+      ])
+
+      const graph = await injectSchemaOrg(head)
+
+      expect(graph).toHaveLength(1)
+      expect(graph[0]).toMatchObject({
+        name: 'Rescheduled',
+        startDate: startDate.toISOString(),
+        endDate: startDate.toISOString(),
+        previousStartDate: previousStartDate.toISOString(),
+      })
+    })
+  })
+
+  it('keeps offline previous-start instants and date strings in merged arrays', async () => {
+    const previousStartDate = new Date(2027, 0, 14)
+    const olderStartDate = new Date(2027, 0, 11)
+    const calendarDate = '2027-01-13'
+    const offsetDate = '2027-01-12T00:00:00-05:00'
+
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineEvent({ name: 'Original', previousStartDate: [previousStartDate, calendarDate] }),
+        defineEvent({ name: 'Rescheduled', previousStartDate: [olderStartDate, offsetDate] }),
+      ])
+
+      const [event] = await injectSchemaOrg(head)
+
+      expect(event.previousStartDate).toEqual([
+        previousStartDate.toISOString(),
+        calendarDate,
+        olderStartDate.toISOString(),
+        offsetDate,
+      ])
+    })
+  })
+
+  it('uses the start instant for a missing end date', async () => {
+    const startDate = new Date(2021, 10, 10, 0)
+
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineEvent({ name: 'test', startDate })])
+
+      const [event] = await injectSchemaOrg(head)
+
+      expect(event.startDate).toBe(startDate.toISOString())
+      expect(event.endDate).toBe(startDate.toISOString())
+    })
+  })
+
+  it('keeps explicit offline calendar dates date-only', async () => {
     await useSetup(async (head) => {
       useSchemaOrg(head, [
         defineEvent({
