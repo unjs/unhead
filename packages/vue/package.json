@@ -150,11 +150,19 @@
     "prepack": "pnpm run build"
   },
   "peerDependencies": {
+    "@unhead/bundler": "workspace:^",
+    "unplugin": "catalog:",
     "vite": ">=6.4.6",
     "vue": ">=3.5.18",
     "webpack": ">=5.0.0"
   },
   "peerDependenciesMeta": {
+    "@unhead/bundler": {
+      "optional": true
+    },
+    "unplugin": {
+      "optional": true
+    },
     "vite": {
       "optional": true
     },
@@ -168,14 +176,14 @@
     ]
   },
   "dependencies": {
-    "@unhead/bundler": "workspace:*",
-    "unhead": "workspace:*",
-    "unplugin": "catalog:"
+    "unhead": "workspace:*"
   },
   "devDependencies": {
+    "@unhead/bundler": "workspace:*",
     "@vue/compiler-sfc-vapor": "catalog:",
     "@vue/server-renderer": "catalog:",
     "hookable": "catalog:",
+    "unplugin": "catalog:",
     "vite": "catalog:",
     "vue": "catalog:",
     "vue-router": "catalog:",
