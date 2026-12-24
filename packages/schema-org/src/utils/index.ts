@@ -80,13 +80,17 @@ export function isValidW3CDate(d: string) {
   return IS_VALID_W3C_DATE.some(r => r.test(d))
 }
 
+const LOCAL_ISO_DATE_TIME = /^\d{4}-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$/
+
 export function resolvableDateToIso(val: Date | string | undefined) {
   if (!val)
     return val
   try {
     if (val instanceof Date)
       return val.toISOString()
-    else if (isValidW3CDate(val))
+    // Without an offset there is no instant to convert to. Parsing it would read
+    // it in the server's timezone, so keep what the author wrote.
+    else if (isValidW3CDate(val) || LOCAL_ISO_DATE_TIME.test(val))
       return val
     else
       return new Date(Date.parse(val)).toISOString()
