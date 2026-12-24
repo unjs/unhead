@@ -74,7 +74,7 @@ For the supported props, your existing `<Helmet>` usage can remain unchanged. On
 `titleTemplate` applies to a page title. When no title exists, `defaultTitle` is emitted unchanged.
 
 ::note
-For SSR, you still need to wrap your app with `<UnheadProvider>` so you can pass the head instance to `renderSSRHead()`. See [Update Server Rendering](#4-update-server-rendering) below.
+For SSR, you still need to wrap your app with `<UnheadProvider>` so you can pass the head instance to `renderSSRHead()`. See [Update Server Rendering](#_4-update-server-rendering) below.
 ::
 
 ```tsx
