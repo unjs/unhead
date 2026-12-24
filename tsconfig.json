@@ -30,6 +30,7 @@
       "@unhead/vue/stream/server": ["./packages/vue/src/stream/server"],
       "@unhead/vue/client": ["./packages/vue/src/client"],
       "@unhead/vue/server": ["./packages/vue/src/server"],
+      "@unhead/vue/stream/client": ["./packages/vue/src/stream/client"],
       "@unhead/vue/lazy": ["./packages/vue/src/lazy"],
       "@unhead/react/lazy": ["./packages/react/src/lazy"],
       "@unhead/svelte/lazy": ["./packages/svelte/src/lazy"],
