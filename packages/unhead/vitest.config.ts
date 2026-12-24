@@ -17,6 +17,7 @@ export default defineProject({
       'unhead/stream/iife': resolve(__dirname, 'src/stream/iife.ts'),
       'unhead/lazy': resolve(__dirname, 'src/lazy/index.ts'),
       'unhead/compiled/server': resolve(__dirname, 'src/compiled/server.ts'),
+      'unhead/compiled': resolve(__dirname, 'src/compiled/index.ts'),
       'unhead/server': resolve(__dirname, 'src/server/index.ts'),
       'unhead/client': resolve(__dirname, 'src/client/index.ts'),
       'unhead/types': resolve(__dirname, 'src/types/index.ts'),
