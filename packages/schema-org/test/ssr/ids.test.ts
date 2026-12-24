@@ -219,4 +219,21 @@ describe('schema.org ssr ids', () => {
       ]
     `)
   })
+
+  it('gives multiple root Events distinct ids instead of merging them', async () => {
+    await useSetup((head) => {
+      useSchemaOrg(head, ['A', 'B', 'C'].map(name => defineEvent({
+        name: `Event ${name}`,
+        url: `/events/${name.toLowerCase()}`,
+        startDate: '2027-03-01',
+      })))
+      const graph = injectSchemaOrg(head)
+      const events = graph.filter(node => node['@type'] === 'Event')
+      expect(events.map(node => ({ '@id': node['@id'], 'name': node.name }))).toEqual([
+        { '@id': 'https://example.com/events#event', 'name': 'Event A' },
+        { '@id': 'https://example.com/events#/schema/event/1', 'name': 'Event B' },
+        { '@id': 'https://example.com/events#/schema/event/2', 'name': 'Event C' },
+      ])
+    }, { host: 'https://example.com', path: '/events' })
+  })
 })
