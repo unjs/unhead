@@ -76,6 +76,10 @@ describe('dom event handlers', () => {
     script.dispatchEvent(new dom.window.Event('load'))
     expect(first).toHaveBeenCalledOnce()
     expect(second).toHaveBeenCalledOnce()
+
+    entry.patch({})
+    script.dispatchEvent(new dom.window.Event('load'))
+    expect(second).toHaveBeenCalledOnce()
   })
 
   it('removes element listeners when a DOM tag is removed', () => {
