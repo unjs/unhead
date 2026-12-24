@@ -183,7 +183,7 @@ export function resolveDefaultType(node: Thing, defaultType: Arrayable<string>) 
 
 export function resolveWithBase(base: string | undefined, urlOrPath: string) {
   // can't apply base if there's a protocol
-  if (!base || !urlOrPath || hasProtocol(urlOrPath) || ((urlOrPath[0] !== '/') && (urlOrPath[0] !== '#')))
+  if (!base || !urlOrPath || hasProtocol(urlOrPath) || ((urlOrPath[0] !== '/')))
     return urlOrPath
   return withBase(urlOrPath, base)
 }
