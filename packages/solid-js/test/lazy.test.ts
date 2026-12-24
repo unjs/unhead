@@ -3,8 +3,8 @@ import type { ViteDevServer } from 'vite'
 import type { LazyAppName } from './fixtures/lazy-app'
 import { resolve } from 'node:path'
 import { runInThisContext } from 'node:vm'
+import { hydrate } from '@solidjs/web'
 import { createComponent } from 'solid-js'
-import { hydrate } from 'solid-js/web'
 import { createServer } from 'vite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHead as createLazyHead, UnheadContext } from '../src/lazy'
@@ -24,6 +24,9 @@ beforeAll(async () => {
     appType: 'custom',
     resolve: { alias: config.resolve!.alias },
     optimizeDeps: { noDiscovery: true },
+    // Node would load the solid-js import of @solidjs/web with its own conditions. Inline both,
+    // so they share one server build and one set of hydration keys.
+    ssr: { noExternal: ['solid-js', /^@solidjs\//] },
     server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   })
   ;({ renderApp } = await server.ssrLoadModule(resolve(__dirname, 'fixtures/lazy-ssr.ts')))
@@ -45,7 +48,7 @@ function serverRender(name: LazyAppName) {
 function hydrateApp(name: LazyAppName, head = createLazyHead()) {
   const fixture = createFixture()
   const App = fixture.apps[name]
-  disposers.push(hydrate(() => createComponent(UnheadContext.Provider, {
+  disposers.push(hydrate(() => createComponent(UnheadContext, {
     value: head,
     get children() {
       return createComponent(App, {})
@@ -73,7 +76,7 @@ describe('solid lazy head', () => {
   it('hydrates the server element and leaves the server head alone', async () => {
     serverRender('Home')
     const element = document.getElementById('home')
-    expect(element?.hasAttribute('data-hk')).toBe(true)
+    expect(element?.hasAttribute('_hk')).toBe(true)
     const nodes = [...document.head.children]
     const head = createLazyHead()
     const load = vi.spyOn(head, 'load')
@@ -114,7 +117,7 @@ describe('solid lazy head', () => {
     await vi.waitFor(() => expect(document.title).toBe('Two'))
   })
 
-  it('queues a push in onMount before hydration ends', async () => {
+  it('queues a push in onSettled before hydration ends', async () => {
     serverRender('MountPush')
     const head = createLazyHead()
     const load = vi.spyOn(head, 'load')
