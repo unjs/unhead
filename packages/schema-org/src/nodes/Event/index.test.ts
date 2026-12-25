@@ -324,6 +324,7 @@ describe('defineEvent', () => {
     ['HTTPS://locations.example/room', { '@type': 'VirtualLocation', 'url': 'HTTPS://locations.example/room' }],
     ['//locations.example/room', { '@type': 'VirtualLocation', 'url': '//locations.example/room' }],
     ['/live', { '@type': 'VirtualLocation', 'url': 'https://example.com/live' }],
+    ['www.example.com/live', { '@type': 'Place', 'name': 'www.example.com/live' }],
   ])('resolves a string location: %s', async (location, expected) => {
     await useSetup(async (head) => {
       useSchemaOrg(head, [
