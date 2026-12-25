@@ -69,6 +69,8 @@ export interface EventSimple extends Thing {
   /**
    * The location of the event.
    * There are different requirements depending on if the event is happening online or at a physical location
+   *
+   * A string that is a URL or a path is the URL of an online event, any other string is the name of a place.
    */
   location?: NodeRelations<Place | VirtualLocation | string>
   /**
@@ -123,6 +125,8 @@ export interface PerformingGroup extends Thing {
 
 export const PrimaryEventId = '#event'
 
+const UrlOrPathRe = /^(?:https?:\/\/|\/)/i
+
 const performingGroupResolver = defineSchemaOrgResolver<PerformingGroup>({
   defaults: {
     '@type': 'PerformingGroup',
@@ -153,6 +157,8 @@ export const eventResolver = defineSchemaOrgResolver<Event>({
       node.url = resolveWithBase(ctx.meta.host, node.url)
     if (node.location) {
       const resolveLocation = (location: NodeRelation<Place | VirtualLocation | string>) => {
+        if (typeof location === 'string' && !UrlOrPathRe.test(location))
+          return resolveRelation({ name: location } as NodeRelation<Place>, ctx, placeResolver)
         const type = typeof location === 'object' && location !== null ? location['@type'] : undefined
         const isVirtual = typeof location === 'string'
           || (typeof location === 'object' && location !== null && (
