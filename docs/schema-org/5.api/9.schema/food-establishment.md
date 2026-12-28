@@ -82,7 +82,6 @@ defineFoodEstablishment({
 - `Bakery`
 - `BarOrPub`
 - `Brewery`
-- `Dentist`
 - `CafeOrCoffeeShop`
 - `Distillery`
 - `FastFoodRestaurant`
@@ -106,7 +105,6 @@ See [Global Resolves](/docs/schema-org/guides/get-started/overview#how-does-sche
 type ValidFoodEstablishmentSubTypes = 'Bakery'
   | 'BarOrPub'
   | 'Brewery'
-  | 'Dentist'
   | 'CafeOrCoffeeShop'
   | 'Distillery'
   | 'FastFoodRestaurant'
