@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 describe('memo isolation after a value getter changes entries', () => {
   it.each([false, true])('preserves later request titles when a getter disposes itself, warm memo: %s', (warm) => {
-    const result = compileTags({ title: dynamicValue(0) }, { dynamicValues: 1 })
+    const result = compileTags({ title: dynamicValue(0) }, { valueCount: 1 })
     if (result._tag !== 'Ok')
       throw new Error(result.reason)
     const render = () => {
@@ -28,7 +28,7 @@ describe('memo isolation after a value getter changes entries', () => {
   it('preserves later request titles when a getter patches an earlier entry', () => {
     const original = compileTags({ title: 'Original' })
     const replacement = compileTags({ title: 'Replacement' })
-    const trigger = compileTags({ meta: [{ name: 'description', content: dynamicValue(0) }] }, { dynamicValues: 1 })
+    const trigger = compileTags({ meta: [{ name: 'description', content: dynamicValue(0) }] }, { valueCount: 1 })
     if (original._tag !== 'Ok' || replacement._tag !== 'Ok' || trigger._tag !== 'Ok')
       throw new Error('Fixture must compile')
 

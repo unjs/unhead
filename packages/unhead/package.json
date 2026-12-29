@@ -94,6 +94,10 @@
       "types": "./dist/stream/iife.d.ts",
       "default": "./dist/stream/iife.mjs"
     },
+    "./compiled": {
+      "types": "./dist/compiled.d.ts",
+      "default": "./dist/compiled.mjs"
+    },
     "./lazy": {
       "types": "./dist/lazy.d.ts",
       "default": "./dist/lazy.mjs"
@@ -159,6 +163,9 @@
       ],
       "stream/iife": [
         "dist/stream/iife.d.ts"
+      ],
+      "compiled": [
+        "dist/compiled.d.ts"
       ],
       "lazy": [
         "dist/lazy.d.ts"

@@ -18,7 +18,7 @@ describe('root attribute entity preservation', () => {
     const result = compileTags({
       htmlAttrs: { 'data-state': dynamic ? dynamicValue(0) : json },
       bodyAttrs: { 'data-state': dynamic ? dynamicValue(0) : json },
-    }, { dynamicValues: dynamic ? 1 : 0 })
+    }, { valueCount: dynamic ? 1 : 0 })
     if (result._tag !== 'Ok')
       throw new Error(result.reason)
     for (let request = 0; request < 2; request++) {
