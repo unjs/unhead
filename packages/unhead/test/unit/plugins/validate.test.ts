@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AliasSortingPlugin, TemplateParamsPlugin, ValidatePlugin } from '../../../src/plugins'
 import { createHead } from '../../../src/server'
 
-function createValidationHead(opts?: Pick<ValidatePluginOptions, 'rules'>) {
+function createValidationHead(opts?: Pick<ValidatePluginOptions, 'rules' | 'only'>) {
   const results: HeadValidationRule[] = []
   const head = createHead({
     disableDefaults: true,
@@ -184,6 +184,76 @@ describe('validatePlugin', () => {
       })
       renderSSRHead(head)
       expect(rules.find(r => r.id === 'canonical-og-url-mismatch')).toBeFalsy()
+    })
+
+    it.each([
+      ['property', 'og:image', 'https://example.com/card.svg', 'SVG'],
+      ['property', 'og:image', 'https://example.com/card.SVG?v=2#hero', 'SVG'],
+      ['property', 'og:image:url', 'https://example.com/card.avif', 'AVIF'],
+      ['property', 'og:image:secure_url', 'https://example.com/card.AVIF?w=1200#top', 'AVIF'],
+      ['name', 'twitter:image', 'https://example.com/card.svg', 'SVG'],
+      ['name', 'twitter:image:src', 'https://example.com/card.avif', 'AVIF'],
+      ['property', 'og:image', 'data:image/svg+xml;base64,PHN2Zz4=', 'SVG'],
+      ['property', 'og:image', 'data:image/svg+xml,<svg/>', 'SVG'],
+      ['property', 'og:image', 'DATA:IMAGE/AVIF;base64,AAAA', 'AVIF'],
+    ])('warns on unsupported social image format for %s="%s" (%s)', (attr, key, content, format) => {
+      const { head, rules } = createValidationHead()
+      const meta = attr === 'property' ? { property: key, content } : { name: key, content }
+      head.push({ meta: [meta] })
+      renderSSRHead(head)
+      const rule = rules.find(r => r.id === 'unsupported-og-image-format')
+      expect(rule).toBeTruthy()
+      expect(rule?.severity).toBe('warn')
+      expect(rule?.message).toContain(format)
+      expect(rule?.message).toContain('PNG, JPEG, or WebP')
+    })
+
+    it.each([
+      ['property', 'og:image', 'https://example.com/card.png'],
+      ['property', 'og:image', 'https://example.com/card.jpg?format=svg'],
+      ['property', 'og:image', 'https://example.com/card.jpeg#avif'],
+      ['property', 'og:image', 'https://example.com/svg/card.webp'],
+      ['property', 'og:image', 'https://example.com/og-image'],
+      ['property', 'og:image', 'https://example.svg'],
+      ['property', 'og:image', 'data:image/png;base64,AAAA'],
+      ['property', 'og:url', 'https://example.com/icon.svg'],
+      ['name', 'twitter:image', 'https://example.com/card.png'],
+    ])('does not warn on supported or non-image URL for %s="%s" (%s)', (attr, key, content) => {
+      const { head, rules } = createValidationHead()
+      const meta = attr === 'property' ? { property: key, content } : { name: key, content }
+      head.push({ meta: [meta] })
+      renderSSRHead(head)
+      expect(rules.find(r => r.id === 'unsupported-og-image-format')).toBeFalsy()
+    })
+
+    it('respects rules and only configuration for unsupported-og-image-format', () => {
+      const disabled = createValidationHead({
+        rules: { 'unsupported-og-image-format': 'off' },
+      })
+      disabled.head.push({ meta: [{ property: 'og:image', content: 'https://example.com/card.svg' }] })
+      renderSSRHead(disabled.head)
+      expect(disabled.rules.find(r => r.id === 'unsupported-og-image-format')).toBeFalsy()
+
+      const info = createValidationHead({
+        rules: { 'unsupported-og-image-format': 'info' },
+      })
+      info.head.push({ meta: [{ property: 'og:image', content: 'https://example.com/card.avif' }] })
+      renderSSRHead(info.head)
+      expect(info.rules.find(r => r.id === 'unsupported-og-image-format')?.severity).toBe('info')
+
+      const narrowed = createValidationHead({
+        only: ['unsupported-og-image-format'],
+      })
+      narrowed.head.push({ meta: [{ property: 'og:image', content: 'https://example.com/card.svg' }] })
+      renderSSRHead(narrowed.head)
+      expect(narrowed.rules.map(r => r.id)).toEqual(['unsupported-og-image-format'])
+
+      const excluded = createValidationHead({
+        only: ['non-absolute-og-url'],
+      })
+      excluded.head.push({ meta: [{ property: 'og:image', content: 'https://example.com/card.svg' }] })
+      renderSSRHead(excluded.head)
+      expect(excluded.rules).toEqual([])
     })
   })
 
