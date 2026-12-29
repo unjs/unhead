@@ -8,7 +8,7 @@ import type {
 } from '../types'
 import type { ResolverOptions } from '../utils'
 import type { SchemaOrgGraph } from './graph'
-import { asArray, idReference, joinURL, prefixId, setIfEmpty, stripEmptyProperties, withoutTrailingSlash, withTrailingSlash } from '../utils'
+import { asArray, idReference, joinURL, prefixId, resolveWithBase, setIfEmpty, stripEmptyProperties, withoutTrailingSlash, withTrailingSlash } from '../utils'
 
 const ALIAS_RE = /([a-z])([A-Z])/g
 
@@ -92,6 +92,19 @@ export function resolveMeta(meta: Partial<MetaInput>): ResolvedMeta {
   return resolved
 }
 
+// Images are given as urls, as plain image objects or as a list of both.
+function resolveImageUrls(image: any, host: string | undefined): any {
+  if (typeof image === 'string')
+    return resolveWithBase(host, image)
+  if (Array.isArray(image))
+    return image.map(item => resolveImageUrls(item, host))
+  if (typeof image?.url === 'string')
+    image = { ...image, url: resolveWithBase(host, image.url) }
+  if (typeof image?.contentUrl === 'string')
+    image = { ...image, contentUrl: resolveWithBase(host, image.contentUrl) }
+  return image
+}
+
 export function resolveNode<ResolvedInput extends Thing, CastInput>(node: CastInput, ctx: SchemaOrgGraph, resolver: SchemaOrgNodeDefinition<ResolvedInput, CastInput>): ResolvedInput
 export function resolveNode<T extends Thing>(node: T, ctx: SchemaOrgGraph, resolver?: SchemaOrgNodeDefinition<T>): T
 export function resolveNode(node: any, ctx: SchemaOrgGraph, resolver?: SchemaOrgNodeDefinition<any, any>): any {
@@ -137,6 +150,8 @@ export function resolveNode(node: any, ctx: SchemaOrgGraph, resolver?: SchemaOrg
       node[k] = resolveRelation(v, ctx, v._resolver)
     }
   }
+  if (node.image)
+    node.image = resolveImageUrls(node.image, ctx.meta.host)
   stripEmptyProperties(node)
   return node
 }

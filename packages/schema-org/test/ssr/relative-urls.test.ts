@@ -1,4 +1,4 @@
-import { defineBook, defineEvent, defineImage, defineVideo, useSchemaOrg } from '@unhead/schema-org'
+import { defineBook, defineEvent, defineImage, defineItemList, defineListItem, defineVideo, useSchemaOrg } from '@unhead/schema-org'
 import { describe, expect, it } from 'vitest'
 import { injectSchemaOrg, useSetup } from '../index'
 
@@ -76,6 +76,42 @@ describe.each(['https://example.com/', 'https://example.com/app/'])('schema.org 
         hasPart: { url: expected },
         potentialAction: { target: expected },
       })
+    }, { host })
+  })
+
+  it('resolves the images of a nested node', async () => {
+    await useSetup((head) => {
+      useSchemaOrg(head, [
+        defineItemList({
+          itemListElement: [
+            defineListItem({ item: defineEvent({ name: 'One', image: '/one.jpg' }) }),
+            defineListItem({ item: defineEvent({ name: 'Many', image: ['/a.jpg', 'https://cdn.example.org/b.jpg'] }) }),
+            defineListItem({ item: defineEvent({ name: 'Object', image: { '@type': 'ImageObject', 'url': '/c.jpg' } }) }),
+          ],
+        }),
+      ])
+
+      const list = injectSchemaOrg(head).find(node => node['@type'] === 'ItemList')
+      expect(list.itemListElement.map((element: any) => element.item.image)).toEqual([
+        `${host}one.jpg`,
+        [`${host}a.jpg`, 'https://cdn.example.org/b.jpg'],
+        { '@type': 'ImageObject', 'url': `${host}c.jpg` },
+      ])
+    }, { host })
+  })
+
+  it('resolves every image of a root node', async () => {
+    const image = ['/1x1.jpg', { '@type': 'ImageObject' as const, 'contentUrl': '/16x9.jpg' }]
+    await useSetup((head) => {
+      useSchemaOrg(head, [defineEvent({ name: 'Concert', image })])
+
+      const event = injectSchemaOrg(head).find(node => node['@type'] === 'Event')
+      expect(event.image).toEqual([
+        `${host}1x1.jpg`,
+        { '@type': 'ImageObject', 'contentUrl': `${host}16x9.jpg` },
+      ])
+      // the input is left as given
+      expect(image).toEqual(['/1x1.jpg', { '@type': 'ImageObject', 'contentUrl': '/16x9.jpg' }])
     }, { host })
   })
 })
