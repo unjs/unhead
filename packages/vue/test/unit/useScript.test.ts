@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useScript } from '@unhead/vue'
 import { createHead } from '@unhead/vue/client'
 import { createHead as createServerHead, renderSSRHead } from '@unhead/vue/server'
 import { createUnhead } from 'unhead'
@@ -8,7 +9,6 @@ import { createServerRenderer } from 'unhead/server'
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { createApp, effectScope, h, ref, watch } from 'vue'
 import { useDom } from '../../../unhead/test/util'
-import { useScript } from '../../src/scripts/useScript'
 
 describe('vue e2e scripts', () => {
   it('dispatches plugin hooks registered on a bare createUnhead fallback registry', () => {
@@ -18,14 +18,19 @@ describe('vue e2e scripts', () => {
     head.use({
       key: 'probe',
       hooks: {
-        'tags:resolve': () => {
+        'tags:resolve': ({ tags }) => {
           resolved = true
+          tags.push({ tag: 'link', props: { rel: 'canonical', href: '/original' } })
         },
       },
+    })
+    head.hooks!.hook('tags:resolve', ({ tags }) => {
+      tags.find(tag => tag.tag === 'link')!.attrs!.href = '/replacement'
     })
     const { headTags } = head.render()
     expect(resolved).toBe(true)
     expect(headTags).toContain('/fallback.js')
+    expect(headTags).toContain('<link rel="canonical" href="/replacement">')
   })
 
   it('supports ValidatePlugin and idempotent unsubscribe on a bare createUnhead fallback registry', () => {
