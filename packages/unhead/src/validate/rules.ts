@@ -53,7 +53,6 @@ export const VALIDATION_RULE_IDS = /* @__PURE__ */ [
   'too-many-preloads',
   'twitter-handle-missing-at',
   'unresolved-template-param',
-  'unsupported-og-image-format',
   'viewport-user-scalable',
 ] as const
 
