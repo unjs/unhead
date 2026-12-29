@@ -21,6 +21,7 @@ import {
   idReference,
   isHomePage,
   resolvableDateToIso,
+  resolveAsGraphKey,
   resolveDefaultType,
   setIfEmpty,
   withoutTrailingSlash,
@@ -184,12 +185,26 @@ function isWebPageNode(node: Record<string, any>): boolean {
     || node['@id'] === PrimaryWebPageId
 }
 
+function isLinkedQuestionRef(item: unknown, ctx: SchemaOrgGraph): boolean {
+  if (!item || typeof item !== 'object')
+    return false
+  const id = (item as Record<string, any>)['@id']
+  if (typeof id !== 'string' || !id)
+    return false
+  const targetKey = resolveAsGraphKey(id)
+  return ctx.nodes.some(node =>
+    typeof node['@id'] === 'string'
+    && resolveAsGraphKey(node['@id']) === targetKey
+    && isQuestionNode(node),
+  )
+}
+
 function hasFaqQuestions(ctx: SchemaOrgGraph): boolean {
   for (const node of ctx.nodes) {
     // Only root Question nodes with questionResolver will attach themselves to WebPage.mainEntity
     if (isManagedQuestionNode(node))
       return true
-    if (node.mainEntity && isWebPageNode(node) && asArray(node.mainEntity).some(isQuestionNode))
+    if (node.mainEntity && isWebPageNode(node) && asArray(node.mainEntity).some(item => isQuestionNode(item) || isLinkedQuestionRef(item, ctx)))
       return true
   }
   return false

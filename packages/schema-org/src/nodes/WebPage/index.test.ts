@@ -393,6 +393,30 @@ describe('defineWebPage', () => {
     }, { path: '/faq' })
   })
 
+  it('infers FAQPage on /faq when mainEntity references a root Question by @id', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineWebPage({
+          mainEntity: [
+            { '@id': 'https://example.com/faq#q1' },
+          ],
+        }),
+        {
+          '@type': 'Question',
+          '@id': 'https://example.com/faq#q1',
+          'name': 'How does shipping work?',
+          'acceptedAnswer': {
+            '@type': 'Answer',
+            'text': 'Orders ship within two business days.',
+          },
+        },
+      ])
+
+      const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+      expect(webPage?.['@type']).toEqual(['WebPage', 'FAQPage'])
+    }, { path: '/faq' })
+  })
+
   it('keeps /faq as a WebPage when mainEntity is empty or @type is explicitly WebPage', async () => {
     await useSetup(async (head) => {
       useSchemaOrg(head, [
