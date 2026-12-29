@@ -32,8 +32,8 @@ export default defineProject({
   },
   test: {
     globals: true,
-    // Node would load solid-js/web with its own conditions, and its import of solid-js would
+    // Node would load @solidjs/web with its own conditions, and its import of solid-js would
     // then reach the server build. Inline it, so both resolve to the client build.
-    server: { deps: { inline: [/[\\/]solid-js[\\/]/] } },
+    server: { deps: { inline: [/[\\/](?:solid-js|@solidjs)[\\/]/] } },
   },
 })

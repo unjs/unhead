@@ -1,6 +1,6 @@
 import type { LazyAppName } from './lazy-app'
+import { generateHydrationScript, renderToString } from '@solidjs/web'
 import { createComponent } from 'solid-js'
-import { generateHydrationScript, renderToString } from 'solid-js/web'
 import { createHead, renderSSRHead, UnheadContext } from '../../src/server'
 import { createFixture } from './lazy-app'
 
@@ -8,7 +8,7 @@ import { createFixture } from './lazy-app'
 export function renderApp(name: LazyAppName) {
   const head = createHead({ disableDefaults: true })
   const App = createFixture().apps[name]
-  const html = renderToString(() => createComponent(UnheadContext.Provider, {
+  const html = renderToString(() => createComponent(UnheadContext, {
     value: head,
     get children() {
       return createComponent(App, {})
