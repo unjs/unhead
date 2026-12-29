@@ -317,6 +317,29 @@ describe('defineEvent', () => {
     })
   })
 
+  it.each([
+    ['City Hall, Springfield', { '@type': 'Place', 'name': 'City Hall, Springfield' }],
+    ['Online: main stage', { '@type': 'Place', 'name': 'Online: main stage' }],
+    ['https://locations.example/room', { '@type': 'VirtualLocation', 'url': 'https://locations.example/room' }],
+    ['HTTPS://locations.example/room', { '@type': 'VirtualLocation', 'url': 'HTTPS://locations.example/room' }],
+    ['//locations.example/room', { '@type': 'VirtualLocation', 'url': '//locations.example/room' }],
+    ['/live', { '@type': 'VirtualLocation', 'url': 'https://example.com/live' }],
+    ['www.example.com/live', { '@type': 'Place', 'name': 'www.example.com/live' }],
+  ])('resolves a string location: %s', async (location, expected) => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineEvent({ name: 'test', location }),
+        defineEvent({ '@id': '#mixed', 'name': 'mixed', 'location': [location, 'Town Square'] }),
+      ])
+
+      const events = (await injectSchemaOrg(head)).filter((node: any) => node['@type'] === 'Event')
+      expect(events.map((event: any) => event.location)).toEqual([
+        expected,
+        [expected, { '@type': 'Place', 'name': 'Town Square' }],
+      ])
+    })
+  })
+
   it('detects plain physical locations', async () => {
     await useSetup(async (head) => {
       useSchemaOrg(head, [
