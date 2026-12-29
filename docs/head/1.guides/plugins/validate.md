@@ -85,6 +85,7 @@ Google recommends [absolute canonical URLs](https://developers.google.com/search
 | --------- | ---------------- |
 | `non-absolute-canonical` | Canonical URL is not absolute (`/page` instead of `https://example.com/page`) |
 | `non-absolute-og-url` | `og:image`, `og:url`, `og:video`, `og:audio`, `twitter:image`, etc. are not absolute URLs |
+| `unsupported-og-image-format` | `og:image`, `og:image:url`, `og:image:secure_url`, `twitter:image`, or `twitter:image:src` uses SVG or AVIF instead of PNG, JPEG, or WebP |
 | `canonical-og-url-mismatch` | `<link rel="canonical">` href differs from `og:url` content |
 
 ### Content Quality
