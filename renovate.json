@@ -3,5 +3,12 @@
   "extends": [
     "config:best-practices",
     "github>unjs/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "Keep the versions that users have. The shared config raises every minimum.",
+      "matchDepTypes": ["peerDependencies"],
+      "rangeStrategy": "widen"
+    }
   ]
 }
