@@ -30,6 +30,8 @@ overrides:
   rolldown: 'catalog:'
   rollup: 'catalog:'
   unhead@3.1.8: workspace:*
+  # Keep the auto-installed webpack peer on one version for the same reason.
+  webpack: 5.105.2
 
 allowBuilds:
   '@parcel/watcher': true
