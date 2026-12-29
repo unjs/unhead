@@ -1,5 +1,6 @@
 import type { AuditFileResult } from '../src/oxc/audit'
 import { describe, expect, it } from 'vitest'
+import { formatStylish } from '../src/format'
 import { analyzeTitleConsistency } from '../src/oxc/title-consistency'
 
 function fileWithTitle(filePath: string, value: string): AuditFileResult {
@@ -97,4 +98,15 @@ describe('analyzeTitleConsistency', () => {
     ])
     expect(findings.find(f => f.kind === 'common-suffix' || f.kind === 'redundant-suffix')).toBeUndefined()
   })
+})
+
+it('keeps title samples in the formatted report well formed at the 80-unit limit', () => {
+  const title = 'a'.repeat(78)
+  const output = formatStylish([
+    fileWithTitle('/a.ts', `${title}😀tail`),
+    fileWithTitle('/b.ts', `${title}😀`),
+    fileWithTitle('/c.ts', '%siteName'),
+  ], '/', false)
+  expect(output).toContain(`${title}…`)
+  expect(output).toContain(`${title}😀`)
 })

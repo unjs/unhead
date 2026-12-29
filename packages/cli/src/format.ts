@@ -96,7 +96,11 @@ export function formatStylish(results: AuditFileResult[], cwd: string, color: bo
 }
 
 function truncate(s: string, n: number): string {
-  return s.length <= n ? s : `${s.slice(0, n - 1)}…`
+  if (s.length <= n)
+    return s
+  const end = n - 1
+  const splitsPair = (s.codePointAt(end - 1) ?? 0) > 0xFFFF
+  return `${s.slice(0, splitsPair ? end - 1 : end)}…`
 }
 
 function summariseCalls(calls: AuditFileResult['headCalls']): string {
