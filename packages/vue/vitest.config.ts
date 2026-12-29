@@ -11,6 +11,7 @@ export default defineProject({
       '@unhead/bundler/framework': resolve(__dirname, '../bundler/src/unplugin/framework.ts'),
       '@unhead/bundler': resolve(__dirname, '../bundler/src'),
       '@unhead/schema-org/vue': resolve(__dirname, '../schema-org/src/vue/index.ts'),
+      '@unhead/vue/stream/client': resolve(__dirname, 'src/stream/client.ts'),
       '@unhead/vue/lazy': resolve(__dirname, 'src/lazy.ts'),
       '@unhead/vue/server': resolve(__dirname, 'src/server.ts'),
       '@unhead/vue/client': resolve(__dirname, 'src/client.ts'),
