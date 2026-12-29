@@ -20,7 +20,7 @@ Use `defineQuestion()` with `defineWebPage({ '@type': 'FAQPage' })` to mark up F
 
 [defineQuestion](/docs/schema-org/api/schema/question) creates a Question node and resolves a string answer to an Answer object.
 
-When the configured page path ends in `/faq`, `defineWebPage()` infers the `FAQPage` subtype.
+When the configured page path ends in `/faq` and `Question` nodes are registered, `defineWebPage()` infers the `FAQPage` subtype. Without `Question` nodes, it stays `WebPage`.
 
 Tips:
 

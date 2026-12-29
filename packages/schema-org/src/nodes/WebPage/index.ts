@@ -1,3 +1,4 @@
+import type { SchemaOrgGraph } from '../../core'
 import type {
   Arrayable,
   Identity,
@@ -15,10 +16,12 @@ import type { WebSite } from '../WebSite'
 import type { ReadAction } from './ReadAction'
 import { defineSchemaOrgResolver, resolveIdentityRelation, resolveRelation } from '../../core'
 import {
+  asArray,
   IdentityId,
   idReference,
   isHomePage,
   resolvableDateToIso,
+  resolveAsGraphKey,
   resolveDefaultType,
   setIfEmpty,
   withoutTrailingSlash,
@@ -160,8 +163,56 @@ export const webPageElementResolver = defineSchemaOrgResolver<WebPageElement>({
 
 export const PrimaryWebPageId = '#webpage'
 
+function isManagedQuestionNode(node: unknown): boolean {
+  if (!node || typeof node !== 'object')
+    return false
+  const resolverDefaults = (node as Record<string, any>)._resolver?.defaults
+  return typeof resolverDefaults === 'object'
+    && resolverDefaults !== null
+    && asArray(resolverDefaults['@type']).includes('Question')
+}
+
+function isQuestionNode(node: unknown): boolean {
+  if (!node || typeof node !== 'object')
+    return false
+  return asArray((node as Record<string, any>)['@type']).includes('Question') || isManagedQuestionNode(node)
+}
+
+function isWebPageNode(node: Record<string, any>): boolean {
+  const idPrefix = node._resolver?.idPrefix
+  return (Array.isArray(idPrefix) && idPrefix[1] === PrimaryWebPageId)
+    || asArray(node['@type']).includes('WebPage')
+    || node['@id'] === PrimaryWebPageId
+}
+
+function isLinkedQuestionRef(item: unknown, ctx: SchemaOrgGraph): boolean {
+  if (!item || typeof item !== 'object')
+    return false
+  const id = (item as Record<string, any>)['@id']
+  if (typeof id !== 'string' || !id)
+    return false
+  const targetKey = resolveAsGraphKey(id)
+  return ctx.nodes.some(node =>
+    typeof node['@id'] === 'string'
+    && resolveAsGraphKey(node['@id']) === targetKey
+    && isQuestionNode(node),
+  )
+}
+
+function hasFaqQuestions(ctx: SchemaOrgGraph): boolean {
+  for (const node of ctx.nodes) {
+    // Only root Question nodes with questionResolver will attach themselves to WebPage.mainEntity
+    if (isManagedQuestionNode(node))
+      return true
+    if (node.mainEntity && isWebPageNode(node) && asArray(node.mainEntity).some(item => isQuestionNode(item) || isLinkedQuestionRef(item, ctx)))
+      return true
+  }
+  return false
+}
+
 export const webPageResolver = defineSchemaOrgResolver<WebPage>({
-  defaults({ meta }) {
+  defaults(ctx) {
+    const { meta } = ctx
     // try match the @type for the url
     const endPath = withoutTrailingSlash(meta.path.substring(meta.path.lastIndexOf('/') + 1))
     let type: ValidSubTypes = 'WebPage'
@@ -182,7 +233,9 @@ export const webPageResolver = defineSchemaOrgResolver<WebPage>({
         type = 'ContactPage'
         break
       case 'faq':
-        type = 'FAQPage'
+        // FAQPage requires mainEntity Questions; only infer it when questions exist in the graph
+        if (hasFaqQuestions(ctx))
+          type = 'FAQPage'
         break
     }
     const defaults: Partial<WebPage> = {
