@@ -563,4 +563,42 @@ describe('defineEvent', () => {
       ])
     })
   })
+
+  it('keeps online event and offer dates without a UTC offset as written', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineEvent({
+          name: 'Example Webinar',
+          startDate: '2025-07-21T19:00',
+          endDate: '2025-07-21T20:30:00',
+          eventAttendanceMode: 'OnlineEventAttendanceMode',
+          offers: {
+            price: 30,
+            validFrom: '2024-05-21T12:00',
+            priceValidUntil: '2025-07-21T18:00',
+            priceSpecification: {
+              price: 30,
+              validFrom: '2024-05-21T12:00',
+              validThrough: '2025-07-21T18:00',
+            },
+          },
+        }),
+      ])
+
+      const [event] = await injectSchemaOrg(head)
+
+      expect(event).toMatchObject({
+        startDate: '2025-07-21T19:00',
+        endDate: '2025-07-21T20:30:00',
+        offers: {
+          validFrom: '2024-05-21T12:00',
+          priceValidUntil: '2025-07-21T18:00',
+          priceSpecification: {
+            validFrom: '2024-05-21T12:00',
+            validThrough: '2025-07-21T18:00',
+          },
+        },
+      })
+    })
+  })
 })
