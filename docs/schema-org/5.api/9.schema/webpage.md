@@ -93,9 +93,9 @@ Unhead can infer a page subtype from the final URL path segment:
 - `/search` → `SearchResultsPage`
 - `/checkout` → `CheckoutPage`
 - `/contact`, `/get-in-touch`, `/contact-us` → `ContactPage`
-- `/faq` → `FAQPage`
+- `/faq` → `FAQPage` (only when `Question` nodes are present in the graph or page `mainEntity`)
 
-A `/faq` path still produces `FAQPage`. Google no longer shows a rich result for that type.
+A `/faq` path without `Question` nodes stays `WebPage` so it does not emit an `FAQPage` missing `mainEntity`. Google no longer shows a rich result for `FAQPage`.
 
 ## Example
 

@@ -1,6 +1,6 @@
 import type { WebPage } from './index'
 import { expect } from 'vitest'
-import { defineImage, defineOrganization, definePerson, defineReadAction, defineWebPage, defineWebSite, useSchemaOrg } from '../../'
+import { defineImage, defineOrganization, definePerson, defineQuestion, defineReadAction, defineWebPage, defineWebSite, useSchemaOrg } from '../../'
 import { findNode, injectSchemaOrg, useSetup } from '../../../test'
 import { IdentityId, idReference, prefixId } from '../../utils'
 import { PrimaryWebSiteId } from '../WebSite'
@@ -317,7 +317,6 @@ describe('defineWebPage', () => {
     ['/our-pages/ABOUT-US', 'AboutPage'],
     ['/Search', 'SearchResultsPage'],
     ['/CHECKOUT', 'CheckoutPage'],
-    ['/Faq', 'FAQPage'],
   ])('infers @type from %s without changing the URL', async (path, type) => {
     await useSetup(async (head) => {
       useSchemaOrg(head, [defineWebPage()])
@@ -329,13 +328,110 @@ describe('defineWebPage', () => {
     }, { path })
   })
 
-  it.each(['/kontakt', '/Unknown', '/Contact/details'])('keeps %s as a WebPage', async (path) => {
+  it.each(['/kontakt', '/Unknown', '/Contact/details', '/faq', '/Faq'])('keeps %s as a WebPage', async (path) => {
     await useSetup(async (head) => {
       useSchemaOrg(head, [defineWebPage()])
 
       const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
       expect(webPage?.['@type']).toEqual('WebPage')
     }, { path })
+  })
+
+  it.each(['/faq', '/Faq', '/help/faq'])('infers FAQPage from %s when Question nodes are registered', async (path) => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineWebPage(),
+        defineQuestion({
+          name: 'How does shipping work?',
+          acceptedAnswer: 'Orders ship within two business days.',
+        }),
+      ])
+
+      const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+      expect(webPage?.['@type']).toEqual(['WebPage', 'FAQPage'])
+      expect(webPage?.url).toEqual(`https://example.com${path}`)
+      expect(webPage?.['@id']).toEqual(`https://example.com${path}#webpage`)
+      expect(webPage?.mainEntity).toEqual([
+        { '@id': `https://example.com${path}#/schema/question/1` },
+      ])
+    }, { path })
+  })
+
+  it('infers FAQPage on /faq when defineQuestion is registered before defineWebPage', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineQuestion({
+          name: 'How does shipping work?',
+          acceptedAnswer: 'Orders ship within two business days.',
+        }),
+        defineWebPage(),
+      ])
+
+      const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+      expect(webPage?.['@type']).toEqual(['WebPage', 'FAQPage'])
+      expect(webPage?.mainEntity).toEqual([
+        { '@id': 'https://example.com/faq#/schema/question/1' },
+      ])
+    }, { path: '/faq' })
+  })
+
+  it('infers FAQPage on /faq when mainEntity contains inline Question nodes', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineWebPage({
+          mainEntity: [
+            defineQuestion({
+              name: 'How does shipping work?',
+              acceptedAnswer: 'Orders ship within two business days.',
+            }),
+          ],
+        }),
+      ])
+
+      const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+      expect(webPage?.['@type']).toEqual(['WebPage', 'FAQPage'])
+    }, { path: '/faq' })
+  })
+
+  it('keeps /faq as a WebPage when mainEntity is empty or @type is explicitly WebPage', async () => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineWebPage({ mainEntity: [] }),
+      ])
+
+      const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+      expect(webPage?.['@type']).toEqual('WebPage')
+    }, { path: '/faq' })
+
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineWebPage({ '@type': 'WebPage' }),
+        defineQuestion({
+          name: 'How does shipping work?',
+          acceptedAnswer: 'Orders ship within two business days.',
+        }),
+      ])
+
+      const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+      expect(webPage?.['@type']).toEqual('WebPage')
+    }, { path: '/faq' })
+
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [
+        defineWebPage(),
+        {
+          '@type': 'Question',
+          'name': 'Unlinked raw question',
+          'acceptedAnswer': {
+            '@type': 'Answer',
+            'text': 'Raw root nodes do not attach to WebPage.mainEntity.',
+          },
+        },
+      ])
+
+      const webPage = await findNode<WebPage>(head, PrimaryWebPageId)
+      expect(webPage?.['@type']).toEqual('WebPage')
+    }, { path: '/faq' })
   })
 
   it.each<{ type: WebPage['@type'], expected: WebPage['@type'] }>([
