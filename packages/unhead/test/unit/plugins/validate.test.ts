@@ -194,6 +194,7 @@ describe('validatePlugin', () => {
       ['name', 'twitter:image', 'https://example.com/card.svg', 'SVG'],
       ['name', 'twitter:image:src', 'https://example.com/card.avif', 'AVIF'],
       ['property', 'og:image', 'data:image/svg+xml;base64,PHN2Zz4=', 'SVG'],
+      ['property', 'og:image', 'data:image/svg+xml ,%3Csvg/%3E', 'SVG'],
       ['property', 'og:image', 'data:image/svg+xml,<svg/>', 'SVG'],
       ['property', 'og:image', 'DATA:IMAGE/AVIF;base64,AAAA', 'AVIF'],
     ])('warns on unsupported social image format for %s="%s" (%s)', (attr, key, content, format) => {

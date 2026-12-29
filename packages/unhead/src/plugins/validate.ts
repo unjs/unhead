@@ -110,7 +110,7 @@ const SOCIAL_IMAGE_META_KEYS = /* @__PURE__ */ new Set([
   'twitter:image',
   'twitter:image:src',
 ])
-const UNSUPPORTED_SOCIAL_IMAGE_DATA_RE = /^data:image\/(svg\+xml|avif)(?:[;,]|$)/i
+const UNSUPPORTED_SOCIAL_IMAGE_DATA_RE = /^data:\s*image\/(svg\+xml|avif)\s*(?:[;,]|$)/i
 const UNSUPPORTED_SOCIAL_IMAGE_EXT_RE = /\.(svg|avif)$/i
 const SCHEME_HOST_RE = /^(?:https?:)?\/\/[^/]+/i
 const QUERY_OR_HASH_RE = /[?#]/
@@ -553,7 +553,7 @@ export function ValidatePlugin(options: ValidatePluginOptions = {}) {
               if (content && SOCIAL_IMAGE_META_KEYS.has(metaKey)) {
                 const unsupportedFormat = getUnsupportedSocialImageFormat(content)
                 if (unsupportedFormat)
-                  report('unsupported-og-image-format', `${metaKey} uses unsupported ${unsupportedFormat} image format ("${content}"). X, Facebook, Slack, and LinkedIn require PNG, JPEG, or WebP.`, 'warn', tag)
+                  report('unsupported-og-image-format', `${metaKey} uses unsupported ${unsupportedFormat} image format ("${content}"). Use a widely supported format such as PNG, JPEG, or WebP for X, Facebook, Slack, and LinkedIn.`, 'warn', tag)
               }
             }
 
