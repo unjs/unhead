@@ -129,6 +129,7 @@ describe('useHeadSafe titles in template parameters', () => {
       templateParams: { site: 'Docs' },
       script: [{ textContent: 'window.site = "%site"', processTemplateParams: true }],
     })
+    // @ts-expect-error the safe schema excludes template parameters
     const guest = () => useHeadSafe(head, { templateParams: { site: HOSTILE, separator: '"' } })
     if (safeFirst) {
       guest()

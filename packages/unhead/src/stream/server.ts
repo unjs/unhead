@@ -1,6 +1,7 @@
 import type { PreparedHtmlTemplateWithIndexes, PreparedTemplate } from '../parser'
 import type { ServerUnhead } from '../server/createHead'
 import type { CreateStreamableServerHeadOptions, HeadTag, ResolvableHead, SSRHeadPayload, Unhead } from '../types'
+import type { StreamedHeadEntry } from './types'
 import { applyHeadToHtml, parseHtmlForIndexes } from '../parser'
 import { createHead } from '../server/createHead'
 import { callHook } from '../utils/callHook'
@@ -440,7 +441,7 @@ function renderStreamUpdates(head: Unhead<any>): string {
     }
     const state = streamState(head)
     let nextSeen: Set<string> | undefined
-    const inputs: any[] = []
+    const inputs: StreamedHeadEntry[] = []
     let bodyTags: typeof state.bodyTags
     for (const entry of head.entries.values()) {
       const normalized = normalizedEntries?.get(entry._i)

@@ -78,7 +78,7 @@ function valuesToTags(ctx: ResolveTagsContext, sortFlatMeta: boolean) {
     tags.sort(sortTags)
 }
 
-export function dedupeTags(ctx: ResolveTagsContext, contentKey?: (tag: HeadTag) => string | undefined): boolean {
+export function dedupeTags(ctx: ResolveTagsContext, contentKey?: (tag: HeadTag) => string | undefined, trackSafeProps = false): boolean {
   let hasFlatMeta = false
   for (const next of ctx.tags.sort(sortTags)) {
     const k = next._d || contentKey?.(next) || hashTag(next)
@@ -103,7 +103,17 @@ export function dedupeTags(ctx: ResolveTagsContext, contentKey?: (tag: HeadTag) 
           ? new Map([...(prev.props.style || []) as any, ...value as any])
           : p === 'class' ? new Set([...(prev.props.class || []) as any, ...value as any]) : value
       }
-      ctx.tagMap.set(k, { ...next, props })
+      const merged = { ...next, props }
+      if (trackSafeProps && (prev._safeProps || next._safeProps || !!prev._safe !== !!next._safe)) {
+        const safeProps = new Set<string>()
+        for (const prop in props) {
+          const source = Object.hasOwn(next.props, prop) ? next : prev
+          if (source._safeProps?.has(prop) ?? source._safe)
+            safeProps.add(prop)
+        }
+        merged._safeProps = safeProps
+      }
+      ctx.tagMap.set(k, merged)
     }
     else if ((next._p! >> 10) === (prev._p! >> 10) && next.tag === 'meta' && isMetaArrayDupeKey(k)) {
       ctx.tagMap.set(k, Object.assign([...(Array.isArray(prev) ? prev : [prev]), next], next))
@@ -262,7 +272,7 @@ export function resolveTags(head: Unhead<any>, options?: ResolveTagsOptions, ado
   // resolve are still honored for the defensive clone
   if (!skipSsrCache && hasTagMutatingHooks(hooks))
     cloneTagsInPlace(ctx.tags)
-  const hasFlatMeta = dedupeTags(ctx, head.resolvedOptions._contentKey?.())
+  const hasFlatMeta = dedupeTags(ctx, head.resolvedOptions._contentKey?.(), head.ssr)
   resolveTitleTemplate(ctx, head, lazyRenderer && adoption)
   valuesToTags(ctx, hasFlatMeta)
   callHook(head, 'tags:beforeResolve', ctx)
