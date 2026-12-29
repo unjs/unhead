@@ -37,6 +37,11 @@ export interface UnpluginOptions extends BaseTransformerTypes {
 }
 
 export interface VitePluginOptions extends UnpluginOptions {
+  /**
+   * Generate keys for static inline tags in application source. Disabled by default.
+   * Requires the Vite app builder with `builder.sharedConfigBuild: true` for SSR and client parity.
+   */
+  transformInlineTagKeys?: boolean
   /** Preload the lazy head runtime at low priority in production Vite HTML. Defaults to true. */
   lazyHeadPreload?: boolean
   /** Vite DevTools integration (dev-only). Enabled by default, set `false` to disable. */
