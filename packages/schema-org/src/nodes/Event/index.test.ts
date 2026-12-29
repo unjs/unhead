@@ -1,3 +1,4 @@
+import type { Event } from '.'
 import type { WebSite } from '../WebSite'
 import { describe, expect, it } from 'vitest'
 import { defineEvent, defineOffer, defineOrganization, definePerson, definePlace, defineWebSite, useSchemaOrg } from '../../'
@@ -540,6 +541,18 @@ describe('defineEvent', () => {
       `)
     }, {
       currency: 'USD',
+    })
+  })
+
+  it.each([
+    { prices: 0, expected: { '@type': 'Offer', 'price': 0 } },
+    { prices: [0], expected: { '@type': 'Offer', 'price': 0 } },
+    { prices: [0, 25], expected: [{ '@type': 'Offer', 'price': 0 }, { '@type': 'Offer', 'price': 25 }] },
+  ])('resolves zero-priced offers from $prices', async ({ prices, expected }) => {
+    await useSetup(async (head) => {
+      useSchemaOrg(head, [defineEvent({ name: 'Community concert', offers: prices })])
+      const event = findNode<Event>(head, '#event')
+      expect(event.offers).toMatchObject(expected)
     })
   })
 

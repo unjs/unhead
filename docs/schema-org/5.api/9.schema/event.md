@@ -138,6 +138,7 @@ Import `definePlace` and `defineOrganization` with `defineEvent` in this example
 - `@type` defaults to `Event`, and `@id` defaults to `${canonicalUrl}#event`.
 - `name`, `description`, `image`, and `inLanguage` can be inherited from resolved page metadata.
 - `organizer`, `performer`, and `offers` use their corresponding nested resolvers.
+- A number in `offers` is shorthand for an Offer price. Use `offers: 0` for a free Event.
 - `offers` has no default `availability` or `priceValidUntil`. If tickets are not on sale yet, omit `availability`. Set `validFrom` only when you know the on-sale date.
 - `eventAttendanceMode` and `eventStatus` are expanded to full Schema.org URLs.
 - Event date fields accept JavaScript Date objects. Midnight values are serialized as calendar dates unless `eventStatus` is `EventMovedOnline`; dates for moved-online events are serialized as ISO 8601 date-times.
@@ -187,7 +188,7 @@ export interface EventSimple extends Thing {
    * While this property is listed as expected on a number of common types, it can be used in others.
    * In that case, using a second type, such as Product or a subtype of Product, can clarify the nature of the offer.
    */
-  offers?: NodeRelations<Offer | string>
+  offers?: NodeRelations<Offer | number | string>
   /**
    * An organizer of an Event.
    */
