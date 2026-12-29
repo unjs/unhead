@@ -97,12 +97,37 @@ const JAVASCRIPT_TYPES = new Set([
   'text/x-ecmascript',
   'text/x-javascript',
 ])
-const SLACK_TWITTER_META_NAMES = new Set([
+const SLACK_TWITTER_META_NAMES = /* @__PURE__ */ new Set([
   'twitter:data1',
   'twitter:data2',
   'twitter:label1',
   'twitter:label2',
 ])
+const SOCIAL_IMAGE_META_KEYS = /* @__PURE__ */ new Set([
+  'og:image',
+  'og:image:url',
+  'og:image:secure_url',
+  'twitter:image',
+  'twitter:image:src',
+])
+const UNSUPPORTED_SOCIAL_IMAGE_DATA_RE = /^data:\s*image\/(svg\+xml|avif)\s*(?:[;,]|$)/i
+const UNSUPPORTED_SOCIAL_IMAGE_EXT_RE = /\.(svg|avif)$/i
+const SCHEME_HOST_RE = /^(?:https?:)?\/\/[^/]+/i
+const QUERY_OR_HASH_RE = /[?#]/
+
+function getUnsupportedSocialImageFormat(content: string): string | undefined {
+  const trimmed = content.trim()
+  if (!trimmed)
+    return undefined
+  const dataMatch = UNSUPPORTED_SOCIAL_IMAGE_DATA_RE.exec(trimmed)
+  if (dataMatch)
+    return dataMatch[1].toLowerCase() === 'svg+xml' ? 'SVG' : 'AVIF'
+  const pathOnly = trimmed.split(QUERY_OR_HASH_RE, 1)[0]!.replace(SCHEME_HOST_RE, '')
+  const extMatch = UNSUPPORTED_SOCIAL_IMAGE_EXT_RE.exec(pathOnly)
+  if (extMatch)
+    return extMatch[1].toUpperCase()
+  return undefined
+}
 
 function isExecutableScript(type: unknown): boolean {
   const value = typeof type === 'boolean' ? '' : String(type ?? '')
@@ -525,6 +550,11 @@ export function ValidatePlugin(options: ValidatePluginOptions = {}) {
               const content = String(props.content ?? '')
               if (content && !isAbsoluteUrl(content))
                 report('non-absolute-og-url', `${metaKey} should be an absolute URL, received "${content}".`, 'warn', tag)
+              if (content && SOCIAL_IMAGE_META_KEYS.has(metaKey)) {
+                const unsupportedFormat = getUnsupportedSocialImageFormat(content)
+                if (unsupportedFormat)
+                  report('unsupported-og-image-format', `${metaKey} uses unsupported ${unsupportedFormat} image format ("${content}"). Use a widely supported format such as PNG, JPEG, or WebP for X, Facebook, Slack, and LinkedIn.`, 'warn', tag)
+              }
             }
 
             // === Template-param interpolation (runtime-only: needs resolved string) ===
