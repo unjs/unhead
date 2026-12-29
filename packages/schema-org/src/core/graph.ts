@@ -101,7 +101,7 @@ export function createSchemaOrgGraph(): SchemaOrgGraph {
       for (let i = 0; i < len; i++) {
         let node = ctx.nodes[i]
         const resolver = node._resolver as SchemaOrgNodeDefinition<any, any> | undefined
-        node = resolveNode(node, ctx, resolver)
+        node = resolveNode(node, ctx, resolver, true)
         node = resolveNodeId(node, ctx, resolver, true)
         ctx.nodes[i] = node
       }

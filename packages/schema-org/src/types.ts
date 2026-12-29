@@ -43,7 +43,12 @@ export interface UserConfig extends MetaInput {}
 interface SchemaOrgNodeDefinitionBase<ResolvedInput> {
   alias?: string
   idPrefix?: 'host' | 'url' | ['host' | 'url', string ]
-  inheritMeta?: (keyof ResolvedMeta | { key: keyof ResolvedInput, meta: keyof ResolvedMeta })[]
+  inheritMeta?: (keyof ResolvedMeta | {
+    key: keyof ResolvedInput
+    meta: keyof ResolvedMeta
+    /** Inherit from the page only when the node was registered directly on the graph. */
+    rootOnly?: boolean
+  })[]
   defaults?: Partial<ResolvedInput> | ((ctx: SchemaOrgGraph) => Partial<ResolvedInput>)
   required?: (keyof ResolvedInput)[]
   resolve?: (node: ResolvedInput, ctx: SchemaOrgGraph) => ResolvedInput

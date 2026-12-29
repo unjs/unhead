@@ -143,9 +143,9 @@ export const eventResolver = defineSchemaOrgResolver<Event>({
   },
   inheritMeta: [
     'inLanguage',
-    'description',
-    'image',
-    { meta: 'title', key: 'name' },
+    { meta: 'description', key: 'description', rootOnly: true },
+    { meta: 'image', key: 'image', rootOnly: true },
+    { meta: 'title', key: 'name', rootOnly: true },
   ],
   idPrefix: ['url', PrimaryEventId],
   resolve(node, ctx) {

@@ -68,7 +68,7 @@ For a Google product snippet, `name` and at least one of `review`, `aggregateRat
 
 ## Unhead input properties
 
-The `Product` TypeScript interface requires `name` and `image` when you pass an object. `defineProduct()` itself accepts no argument, and the resolver can inherit both values from page metadata. Unhead does not check Google's eligibility requirements at runtime.
+The `Product` TypeScript interface requires `name` and `image` when you pass an object. `defineProduct()` itself accepts no argument, and a top-level Product can inherit both values from page metadata. Unhead does not check Google's eligibility requirements at runtime.
 
 - **name** `string`
 
@@ -92,9 +92,9 @@ Offer price specifications cover active prices, struck-through prices, unit pric
 
 - **@type**: `Product`
 - **@id**: `${canonicalUrl}#product`
-- **name**: page title from resolved metadata
-- **image**: resolved page image
-- **description**: resolved page description
+- **name**: page title for a top-level Product
+- **image**: resolved page image for a top-level Product
+- **description**: resolved page description for a top-level Product
 - **brand**: id reference of the identity
 - **mainEntityOfPage**: ID reference of the WebPage
 

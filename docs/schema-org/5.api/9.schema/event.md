@@ -136,7 +136,8 @@ Import `definePlace` and `defineOrganization` with `defineEvent` in this example
 ## Defaults and resolves
 
 - `@type` defaults to `Event`, and `@id` defaults to `${canonicalUrl}#event`.
-- `name`, `description`, `image`, and `inLanguage` can be inherited from resolved page metadata.
+- A top-level Event can inherit `name`, `description`, and `image` from page metadata. Nested Events need their own values.
+- `inLanguage` can be inherited by both top-level and nested Events.
 - `organizer`, `performer`, and `offers` use their corresponding nested resolvers.
 - `offers` has no default `availability` or `priceValidUntil`. If tickets are not on sale yet, omit `availability`. Set `validFrom` only when you know the on-sale date.
 - `eventAttendanceMode` and `eventStatus` are expanded to full Schema.org URLs.
