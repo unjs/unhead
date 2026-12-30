@@ -59,6 +59,9 @@ export function resolvableDateToDate(val: Date | string) {
   }
   try {
     const date = val instanceof Date ? val : new Date(Date.parse(val))
+    // Keep unresolved template params intact until JSON-LD serialization.
+    if (Number.isNaN(date.getTime()))
+      return val.toString()
     const month = String(date.getMonth() + 1).padStart(2, '0')
     const day = String(date.getDate()).padStart(2, '0')
     return `${date.getFullYear()}-${month}-${day}`
