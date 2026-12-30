@@ -38,9 +38,9 @@ export interface PluginSchemaOrgOptions {
 }
 
 export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () => Partial<MetaInput> = () => ({}), options?: PluginSchemaOrgOptions) {
-  let graph: SchemaOrgGraph
-  let resolvedMeta: Partial<ResolvedMeta> = {}
   return defineHeadPlugin((head: Unhead): HeadPlugin => {
+    let graph: SchemaOrgGraph
+    let resolvedMeta: Partial<ResolvedMeta> = {}
     head.use(TemplateParamsPlugin)
     function collectMeta(props: Record<string, unknown>) {
       if (typeof props.content !== 'string')
@@ -118,7 +118,10 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
       key: 'schema-org',
       hooks: {
         'entries:resolve': (ctx) => {
-          graph = graph || createSchemaOrgGraph()
+          if (!graph) {
+            graph = createSchemaOrgGraph()
+            graph.resolveTemplateParams = value => processTemplateParams(value, head._templateParams!, head._separator!)
+          }
           // Reset graph nodes each cycle so disposed entries don't leave stale nodes.
           graph.nodes = []
           graph.nodeIndex.clear()

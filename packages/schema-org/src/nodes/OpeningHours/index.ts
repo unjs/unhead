@@ -44,12 +44,12 @@ export const openingHoursResolver = defineSchemaOrgResolver<OpeningHoursSpecific
   defaults: {
     '@type': 'OpeningHoursSpecification',
   },
-  resolve(node) {
+  resolve(node, ctx) {
     // Google reads seasonal hours as calendar dates (YYYY-MM-DD).
     if (node.validFrom)
-      node.validFrom = resolvableDateToDate(node.validFrom)
+      node.validFrom = resolvableDateToDate(node.validFrom, ctx.resolveTemplateParams)
     if (node.validThrough)
-      node.validThrough = resolvableDateToDate(node.validThrough)
+      node.validThrough = resolvableDateToDate(node.validThrough, ctx.resolveTemplateParams)
     return node
   },
 })

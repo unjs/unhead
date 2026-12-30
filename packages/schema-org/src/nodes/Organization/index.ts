@@ -386,7 +386,7 @@ export const organizationResolver
     resolve(node, ctx) {
       resolveDefaultType(node, 'Organization')
       if (node.foundingDate)
-        node.foundingDate = resolvableDateToDate(node.foundingDate)
+        node.foundingDate = resolvableDateToDate(node.foundingDate, ctx.resolveTemplateParams)
       node.address = resolveRelation(node.address, ctx, addressResolver)
       node.agentInteractionStatistic = resolveRelation(node.agentInteractionStatistic, ctx, interactionCounterResolver)
       node.contactPoint = resolveRelation(node.contactPoint, ctx, contactPointResolver)

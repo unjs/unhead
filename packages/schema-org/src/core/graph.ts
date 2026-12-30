@@ -9,6 +9,7 @@ export interface SchemaOrgGraph {
   nodeIndex: Map<Id, SchemaOrgNode>
   nodeIdCounters: Record<string, number>
   meta: ResolvedMeta
+  resolveTemplateParams?: (value: string) => string
   push: <T extends Arrayable<Thing>>(node: T) => void
   resolveGraph: (meta: MetaInput) => SchemaOrgNode[]
   find: {
