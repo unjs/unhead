@@ -6,6 +6,7 @@ import { hasOwn, processTemplateParams } from 'unhead/utils'
 import {
   createSchemaOrgGraph,
 } from './core/graph'
+import { resolvableDateToDate } from './utils'
 
 // Simple merge utility that recursively merges objects
 function mergeObjects(target: any, source: any): any {
@@ -165,10 +166,15 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
               const space = minify ? 0 : 2
               const raw = JSON.stringify(payload, undefined, space)
               tag.innerHTML = raw.includes('%')
-                ? JSON.stringify(payload, (_, value) =>
-                    typeof value === 'string'
-                      ? processTemplateParams(value, head._templateParams!, head._separator!)
-                      : value, space)
+                ? JSON.stringify(payload, function (key, value) {
+                    if (typeof value !== 'string' || !value.includes('%'))
+                      return value
+                    const resolved = processTemplateParams(value, head._templateParams!, head._separator!)
+                    // The opening-hours resolver ran before substitution.
+                    if ((key === 'validFrom' || key === 'validThrough') && this['@type'] === 'OpeningHoursSpecification')
+                      return resolvableDateToDate(resolved)
+                    return resolved
+                  }, space)
                 : raw
               return
             }
