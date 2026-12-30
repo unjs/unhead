@@ -76,10 +76,10 @@ export const musicGroupResolver = defineSchemaOrgResolver<MusicGroup>({
   ],
   resolve(node, ctx) {
     if (node.foundingDate)
-      node.foundingDate = resolvableDateToDate(node.foundingDate)
+      node.foundingDate = resolvableDateToDate(node.foundingDate, ctx.resolveTemplateParams)
 
     if (node.dissolutionDate)
-      node.dissolutionDate = resolvableDateToDate(node.dissolutionDate)
+      node.dissolutionDate = resolvableDateToDate(node.dissolutionDate, ctx.resolveTemplateParams)
 
     if (node.url)
       node.url = resolveWithBase(ctx.meta.host, node.url)

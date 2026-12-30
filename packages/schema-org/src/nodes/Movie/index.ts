@@ -85,7 +85,7 @@ export const movieResolver = defineSchemaOrgResolver<Movie>({
     node.trailer = resolveRelation(node.trailer, ctx, videoResolver)
     node.productionCompany = resolveRelation(node.productionCompany, ctx, organizationResolver)
     if (node.dateCreated)
-      node.dateCreated = resolvableDateToDate(node.dateCreated)
+      node.dateCreated = resolvableDateToDate(node.dateCreated, ctx.resolveTemplateParams)
     return node
   },
 })

@@ -6,7 +6,6 @@ import { hasOwn, processTemplateParams } from 'unhead/utils'
 import {
   createSchemaOrgGraph,
 } from './core/graph'
-import { resolvableDateToDate } from './utils'
 
 // Simple merge utility that recursively merges objects
 function mergeObjects(target: any, source: any): any {
@@ -39,9 +38,9 @@ export interface PluginSchemaOrgOptions {
 }
 
 export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () => Partial<MetaInput> = () => ({}), options?: PluginSchemaOrgOptions) {
-  let graph: SchemaOrgGraph
-  let resolvedMeta: Partial<ResolvedMeta> = {}
   return defineHeadPlugin((head: Unhead): HeadPlugin => {
+    let graph: SchemaOrgGraph
+    let resolvedMeta: Partial<ResolvedMeta> = {}
     head.use(TemplateParamsPlugin)
     function collectMeta(props: Record<string, unknown>) {
       if (typeof props.content !== 'string')
@@ -119,7 +118,10 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
       key: 'schema-org',
       hooks: {
         'entries:resolve': (ctx) => {
-          graph = graph || createSchemaOrgGraph()
+          if (!graph) {
+            graph = createSchemaOrgGraph()
+            graph.resolveTemplateParams = value => processTemplateParams(value, head._templateParams!, head._separator!)
+          }
           // Reset graph nodes each cycle so disposed entries don't leave stale nodes.
           graph.nodes = []
           graph.nodeIndex.clear()
@@ -166,15 +168,10 @@ export function UnheadSchemaOrg(config: MetaInput = {} as MetaInput, meta: () =>
               const space = minify ? 0 : 2
               const raw = JSON.stringify(payload, undefined, space)
               tag.innerHTML = raw.includes('%')
-                ? JSON.stringify(payload, function (key, value) {
-                    if (typeof value !== 'string' || !value.includes('%'))
-                      return value
-                    const resolved = processTemplateParams(value, head._templateParams!, head._separator!)
-                    // The opening-hours resolver ran before substitution.
-                    if ((key === 'validFrom' || key === 'validThrough') && this['@type'] === 'OpeningHoursSpecification')
-                      return resolvableDateToDate(resolved)
-                    return resolved
-                  }, space)
+                ? JSON.stringify(payload, (_, value) =>
+                    typeof value === 'string'
+                      ? processTemplateParams(value, head._templateParams!, head._separator!)
+                      : value, space)
                 : raw
               return
             }

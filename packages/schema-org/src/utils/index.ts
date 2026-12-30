@@ -49,7 +49,10 @@ export function idReference<T extends Thing>(node: T | string) {
 
 const W3C_DATE_PREFIX = /^(\d{4}(?:-[01]\d(?:-[0-3]\d)?)?)(?:T|$)/
 
-export function resolvableDateToDate(val: Date | string) {
+export function resolvableDateToDate(val: Date | string, resolveTemplateParams?: (value: string) => string) {
+  // Resolve before formatting so timestamps follow the same rules as literal dates.
+  if (typeof val === 'string' && resolveTemplateParams && val.includes('%'))
+    val = resolveTemplateParams(val)
   // A date string already carries the calendar date the author meant. Parsing it
   // as UTC and reading local getters moves it back a day west of UTC.
   if (typeof val === 'string') {
@@ -59,7 +62,7 @@ export function resolvableDateToDate(val: Date | string) {
   }
   try {
     const date = val instanceof Date ? val : new Date(Date.parse(val))
-    // Keep unresolved template params intact until JSON-LD serialization.
+    // Keep unresolved template params intact.
     if (Number.isNaN(date.getTime()))
       return val.toString()
     const month = String(date.getMonth() + 1).padStart(2, '0')

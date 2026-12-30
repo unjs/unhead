@@ -117,7 +117,7 @@ export const bookEditionResolver = defineSchemaOrgResolver<BookEdition>({
     if (node.bookFormat)
       node.bookFormat = withBase(node.bookFormat, 'https://schema.org/') as BookFormat
     if (node.datePublished)
-      node.datePublished = resolvableDateToDate(node.datePublished)
+      node.datePublished = resolvableDateToDate(node.datePublished, ctx.resolveTemplateParams)
 
     node.author = resolveIdentityRelation(node.author, ctx, {
       organization: organizationResolver,
