@@ -37,7 +37,7 @@ First, provide the Unhead service in your application:
 ```typescript
 // app.config.ts
 import { ApplicationConfig } from '@angular/core'
-import { provideClientHead } from '@unhead/angular'
+import { provideClientHead } from '@unhead/angular/client'
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -50,14 +50,19 @@ export const appConfig: ApplicationConfig = {
 For server-side rendering (Angular Universal):
 
 ```typescript
-// server.ts
-import { provideServerHead } from '@unhead/angular'
+// app.config.server.ts
+import { ApplicationConfig, mergeApplicationConfig } from '@angular/core'
+import { provideServerHead } from '@unhead/angular/server'
+import { appConfig } from './app.config'
 
-// In your server module providers:
-providers: [
-  // ... other providers
-  provideServerHead(),
-]
+const serverConfig: ApplicationConfig = {
+  providers: [
+    // ... other providers
+    provideServerHead(),
+  ]
+}
+
+export const config = mergeApplicationConfig(appConfig, serverConfig)
 ```
 
 ### Basic Usage
@@ -65,16 +70,18 @@ providers: [
 ```typescript
 // app.component.ts
 import { Component } from '@angular/core'
-import { Unhead } from '@unhead/angular'
+import { RouterOutlet } from '@angular/router'
+import { useHead } from '@unhead/angular'
 
 @Component({
   selector: 'app-root',
+  imports: [RouterOutlet],
   template: '<router-outlet></router-outlet>',
 })
 export class AppComponent {
-  constructor(private unhead: Unhead) {
+  constructor() {
     // Set page title
-    this.unhead.useHead({
+    useHead({
       title: 'My Application',
     })
   }
@@ -85,18 +92,16 @@ export class AppComponent {
 
 ```typescript
 // home.component.ts
-import { Component, OnInit } from '@angular/core'
-import { Unhead } from '@unhead/angular'
+import { Component } from '@angular/core'
+import { useSeoMeta } from '@unhead/angular'
 
 @Component({
   selector: 'app-home',
   template: '<h1>Home</h1>',
 })
-export class HomeComponent implements OnInit {
-  constructor(private unhead: Unhead) {}
-
-  ngOnInit() {
-    this.unhead.useSeoMeta({
+export class HomeComponent {
+  constructor() {
+    useSeoMeta({
       title: 'Home Page',
       description: 'Welcome to our website',
       ogTitle: 'Welcome to Home Page',
@@ -111,8 +116,8 @@ export class HomeComponent implements OnInit {
 
 ```typescript
 // profile.component.ts
-import { Component, signal } from '@angular/core'
-import { Unhead } from '@unhead/angular'
+import { Component, effect, signal } from '@angular/core'
+import { useHead } from '@unhead/angular'
 
 @Component({
   selector: 'app-profile',
@@ -123,16 +128,20 @@ import { Unhead } from '@unhead/angular'
 })
 export class ProfileComponent {
   userName = signal('User')
+  head = useHead()
 
-  constructor(private unhead: Unhead) {
-    this.unhead.useHead({
-      title: () => `${this.userName()} - Profile`, // Reactive title
-      meta: [
-        {
-          name: 'description',
-          content: () => `${this.userName()}'s profile page`, // Reactive description
-        },
-      ],
+  constructor() {
+    // Runs again whenever a signal it reads changes
+    effect(() => {
+      this.head.patch({
+        title: `${this.userName()} - Profile`, // Reactive title
+        meta: [
+          {
+            name: 'description',
+            content: `${this.userName()}'s profile page`, // Reactive description
+          },
+        ],
+      })
     })
   }
 
